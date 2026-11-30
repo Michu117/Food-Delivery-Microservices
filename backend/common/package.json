@@ -1,0 +1,10 @@
+{
+  "name": "skydish-common",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Middlewares compartidos de SkyDish: verificarToken (JWT y roles) y verificarInterno (x-internal-key). Es CommonJS a propósito: lo consumen tanto servicios ESM (restaurant, order) como CJS (auth, payment) a través de la interoperabilidad de Node. Al vivir fuera de cada servicio, tiene su propia instalación de dependencias (el Dockerfile de cada servicio ejecuta npm install aquí).",
+  "license": "ISC",
+  "dependencies": {
+    "jsonwebtoken": "^9.0.2"
+  }
+}

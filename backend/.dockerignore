@@ -1,0 +1,12 @@
+# .dockerignore del contexto de build `backend/` (Fase 2): el contexto pasa a
+# ser la carpeta `backend/` para que cada imagen incluya `backend/common/`.
+**/node_modules
+**/.git
+.env
+.env.*
+**/__tests__
+**/k8s
+**/docker-compose.yml
+**/*.md
+**/readme.txt
+npm-debug.log

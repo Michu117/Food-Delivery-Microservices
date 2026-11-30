@@ -11,6 +11,8 @@ x-backend-env: &backend-env
   JWT_SECRET: ${JWT_SECRET:-skydish-local-jwt-secret}
   JWT_EXPIRES_IN: ${JWT_EXPIRES_IN:-1d}
   CORS_ORIGIN: ${CORS_ORIGIN:-http://localhost:3000}
+  # Clave de las llamadas servicio → servicio (cabecera x-internal-key).
+  INTERNAL_API_KEY: ${INTERNAL_API_KEY:-skydish-interno-local}
 
 x-backend: &backend
   restart: unless-stopped
@@ -34,7 +36,9 @@ services:
 
   auth:
     <<: *backend
-    build: ./backend/auth-service
+    build:
+      context: ./backend
+      dockerfile: auth-service/Dockerfile
     environment:
       <<: *backend-env
       PORT: 5001
@@ -42,17 +46,22 @@ services:
 
   restaurant:
     <<: *backend
-    build: ./backend/restaurant-service
+    build:
+      context: ./backend
+      dockerfile: restaurant-service/Dockerfile
     environment:
       <<: *backend-env
       PORT: 5002
     ports: ["5002:5002"]
     volumes:
-      - restaurant-uploads:/app/uploads
+      # Debe coincidir con el WORKDIR del Dockerfile (/app/restaurant-service).
+      - restaurant-uploads:/app/restaurant-service/uploads
 
   payment:
     <<: *backend
-    build: ./backend/payment-service
+    build:
+      context: ./backend
+      dockerfile: payment-service/Dockerfile
     environment:
       <<: *backend-env
       PORT: 5004
@@ -67,7 +76,9 @@ services:
 
   order:
     <<: *backend
-    build: ./backend/order-service
+    build:
+      context: ./backend
+      dockerfile: order-service/Dockerfile
     environment:
       <<: *backend-env
       PORT: 5005

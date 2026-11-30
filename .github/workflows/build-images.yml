@@ -1,5 +1,9 @@
 # Construye las imágenes de los microservicios y del gateway y las publica en
 # GitHub Container Registry (ghcr.io), gratis, en lugar de Azure Container Registry.
+#
+# El contexto de build de los servicios backend es `backend/` para que la imagen
+# incluya `backend/common/` (middlewares compartidos); el Dockerfile de cada
+# servicio se indica en `file`.
 name: Imágenes de contenedores (GHCR)
 
 on:
@@ -8,7 +12,6 @@ on:
     branches: [main, azure-deploy]
     paths:
       - "backend/**"
-      - "delivery-service/backend/**"
       - "gateway/**"
       - ".github/workflows/build-images.yml"
 
@@ -24,17 +27,20 @@ jobs:
       matrix:
         include:
           - name: auth
-            context: backend/auth-service
+            context: backend
+            file: backend/auth-service/Dockerfile
           - name: restaurant
-            context: backend/restaurant-service
+            context: backend
+            file: backend/restaurant-service/Dockerfile
           - name: order
-            context: backend/order-service
+            context: backend
+            file: backend/order-service/Dockerfile
           - name: payment
-            context: backend/payment-service
-          - name: delivery
-            context: delivery-service/backend
+            context: backend
+            file: backend/payment-service/Dockerfile
           - name: gateway
             context: gateway
+            file: gateway/Dockerfile
     steps:
       - uses: actions/checkout@v4
 
@@ -52,6 +58,7 @@ jobs:
       - uses: docker/build-push-action@v6
         with:
           context: ${{ matrix.context }}
+          file: ${{ matrix.file }}
           push: true
           tags: |
             ghcr.io/${{ env.OWNER }}/skydish-${{ matrix.name }}:latest

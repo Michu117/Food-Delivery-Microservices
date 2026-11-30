@@ -1,15 +1,15 @@
-const express = require("express");
-const router  = express.Router();
-const authController = require("../controllers/customerController");
-const { protect } = require("../middlewares/auth"); // your JWT-checker
+const express = require('express');
+const router = express.Router();
 
-router.post("/register/customer", authController.register);
-router.post("/login",           authController.login);
+const authController = require('../controllers/authController');
+const { verificarToken } = require('../../common/middleware/verificarToken.js');
 
-// Protected customer routes
-router
-  .route("/customer/profile")
-  .get(protect, authController.getProfile)
-  .patch(protect, authController.updateProfile);
+// Públicas
+router.post('/registro', authController.registro);
+router.post('/login', authController.login);
+
+// Autenticadas
+router.get('/yo', verificarToken(), authController.yo);
+router.post('/usuarios', verificarToken(['admin']), authController.crearUsuario);
 
 module.exports = router;
