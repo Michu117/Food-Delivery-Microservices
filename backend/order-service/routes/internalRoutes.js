@@ -11,6 +11,23 @@ import { verificarInterno } from '../../common/middleware/verificarInterno.js';
 
 const router = express.Router();
 
+// GET /internal/pedidos/:id — consulta de un pedido para payment-service
+// (necesita el `total` real para crear el cobro).
+router.get(
+  '/pedidos/:id',
+  verificarInterno,
+  asyncHandler(async (req, res) => {
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(400).json({ message: 'Id de pedido no válido.' });
+    }
+
+    const pedido = await Pedido.findById(req.params.id);
+    if (!pedido) return res.status(404).json({ message: 'Pedido no encontrado.' });
+
+    res.status(200).json(pedido);
+  })
+);
+
 // POST /internal/pedidos/:id/pagado  { pagoId }
 // La llama payment-service al confirmarse el pago. Idempotente: repetirla no
 // cambia nada ni reenvía eventos.

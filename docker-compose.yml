@@ -65,13 +65,10 @@ services:
     environment:
       <<: *backend-env
       PORT: 5004
+      # order-service: de ahí sale el total real que cobra Stripe.
+      ORDER_URL: ${ORDER_URL:-http://order:5005}
       STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY:-sk_test_placeholder}
       STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET:-whsec_placeholder}
-      TWILIO_ACCOUNT_SID: ${TWILIO_ACCOUNT_SID:-}
-      TWILIO_AUTH_TOKEN: ${TWILIO_AUTH_TOKEN:-}
-      TWILIO_PHONE_NUMBER: ${TWILIO_PHONE_NUMBER:-}
-      # Placeholder: emailService.js lanza si la variable llega vacía.
-      RESEND_API_KEY: ${RESEND_API_KEY:-re_placeholder}
     ports: ["5004:5004"]
 
   order:

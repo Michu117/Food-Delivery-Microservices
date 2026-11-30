@@ -1,140 +1,123 @@
-const express = require("express");
+// backend/payment-service/routes/webhookRoutes.js
+//
+// Webhook de Stripe. El cuerpo llega en crudo (express.raw, montado en
+// server.js) para poder verificar la firma con STRIPE_WEBHOOK_SECRET.
+//
+// Flujo de payment_intent.succeeded:
+//   1. se verifica la firma,
+//   2. se reclama el event.id (idempotencia),
+//   3. se avisa a order-service -> el pedido pasa a pagado y sus subpedidos
+//      a recibido,
+//   4. solo entonces se marca el cobro como pagado.
+const express = require('express');
+const mongoose = require('mongoose');
+
+const Pago = require('../models/Pago');
+const Evento = require('../models/Evento');
+const { asyncHandler } = require('../utils/http');
+const { stripe } = require('../stripe');
+
 const router = express.Router();
-const Payment = require("../models/PaymentModel");
-const stripe = require("stripe")(process.env.STRIPE_SECRET_KEY);
-const { sendSmsNotification } = require("../utils/twilioService");
-const { sendEmailNotification } = require("../utils/emailService"); // Import the email service
-require("dotenv").config();
 
-router.post("/", express.raw({ type: "application/json" }), async (req, res) => {
-    console.log("Webhook received");
-    const sig = req.headers["stripe-signature"];
-    let event;
+const urlOrder = () => (process.env.ORDER_URL || 'http://order:5005').replace(/\/+$/, '');
+
+const TIPOS = new Set(['payment_intent.succeeded', 'payment_intent.payment_failed']);
+
+// Marca el cobro y, si hace falta, avisa a order-service.
+async function procesar(evento) {
+  const intento = evento.data.object;
+  const pedidoId = intento.metadata && intento.metadata.pedidoId;
+
+  if (!pedidoId || !mongoose.isValidObjectId(pedidoId)) {
+    console.warn(`Evento ${evento.id}: sin metadata.pedidoId válido, se ignora.`);
+    return;
+  }
+
+  const pago = await Pago.findOne({
+    $or: [{ pedidoId }, { stripePaymentIntentId: intento.id }],
+  });
+  if (!pago) {
+    // Sin cobro previo no hay nada que actualizar; no se reintenta.
+    console.warn(`Evento ${evento.id}: no hay cobro registrado para el pedido ${pedidoId}.`);
+    return;
+  }
+
+  if (evento.type === 'payment_intent.payment_failed') {
+    if (pago.estado !== 'pagado') {
+      pago.estado = 'fallido';
+      pago.eventoId = evento.id;
+      await pago.save();
+    }
+    return;
+  }
+
+  // payment_intent.succeeded: el importe debe coincidir con el del cobro.
+  const esperado = Math.round(Number(pago.monto) * 100);
+  if (Number(intento.amount) !== esperado) {
+    console.error(
+      `Evento ${evento.id}: importe ${intento.amount} distinto de ${esperado} céntimos, no se marca como pagado.`
+    );
+    return;
+  }
+
+  // order-service primero: es idempotente, así un reintento no rompe nada.
+  const respuesta = await fetch(`${urlOrder()}/internal/pedidos/${pedidoId}/pagado`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'x-internal-key': process.env.INTERNAL_API_KEY || '',
+    },
+    body: JSON.stringify({ pagoId: intento.id }),
+    signal: AbortSignal.timeout(8000),
+  });
+  if (!respuesta.ok) {
+    throw new Error(`order-service respondió ${respuesta.status} al marcar el pedido como pagado.`);
+  }
+
+  // Y solo después se guarda el cobro.
+  if (pago.estado !== 'pagado') {
+    pago.estado = 'pagado';
+    pago.eventoId = evento.id;
+    await pago.save();
+  }
+}
+
+router.post(
+  '/',
+  asyncHandler(async (req, res) => {
+    let evento;
+    try {
+      evento = stripe().webhooks.constructEvent(
+        req.body,
+        req.headers['stripe-signature'],
+        process.env.STRIPE_WEBHOOK_SECRET
+      );
+    } catch (err) {
+      console.error('Firma del webhook no válida:', err.message);
+      return res.status(400).json({ error: `Webhook Error: ${err.message}` });
+    }
+
+    if (!TIPOS.has(evento.type)) return res.json({ received: true, ignorado: true });
+
+    // Idempotente por event.id: si ya se procesó, no se vuelve a ejecutar.
+    try {
+      await Evento.create({ eventoId: evento.id, tipo: evento.type });
+    } catch (err) {
+      if (err.code === 11000) return res.json({ received: true, repetido: true });
+      throw err;
+    }
 
     try {
-        event = stripe.webhooks.constructEvent(req.body, sig, process.env.STRIPE_WEBHOOK_SECRET);
-        console.log("✅ Webhook event verified:", event.type);
+      await procesar(evento);
     } catch (err) {
-        console.error("❌ Webhook signature verification failed:", err.message);
-        return res.status(400).send(`Webhook Error: ${err.message}`);
-    }
-
-    let paymentIntentId = null;
-    if (event.type === "payment_intent.succeeded" || event.type === "payment_intent.payment_failed") {
-        paymentIntentId = event.data.object.id;
-    } else {
-        console.log(`Unhandled event type: ${event.type}`);
-        return res.json({ received: true });
-    }
-
-    // Extract orderId from metadata
-    const orderId = event.data.object.metadata?.orderId;
-    if (!orderId) {
-        console.warn(`⚠️ Missing orderId in metadata for PaymentIntent ${paymentIntentId}`);
-    }
-    console.log(`🛠 Extracted orderId: ${orderId || "UNKNOWN_ORDER"}`);
-
-    try {
-        let payment = null;
-
-        if (orderId) {
-            payment = await Payment.findOne({ orderId });
-        }
-        if (!payment) {
-            payment = await Payment.findOne({ stripePaymentIntentId: paymentIntentId });
-        }
-        if (!payment) {
-            console.warn(`⚠️ No payment record found for orderId: ${orderId} or PaymentIntent: ${paymentIntentId}`);
-            return res.status(404).json({ error: "Payment record not found" });
-        }
-        console.log(`Found payment record for order ${payment.orderId}, current status: ${payment.status}`);
-
-        const customerPhone = payment.phone;
-        const customerEmail = payment.email; // Ensure your Payment model includes an email field (if not, add it)
-
-        if (!customerPhone) {
-            console.warn(`⚠️ No phone number associated with Order ${payment.orderId}`);
-        }
-
-        if (event.type === "payment_intent.succeeded" && payment.status !== "Paid") {
-            payment.status = "Paid";
-            await payment.save();
-            console.log(`✅ Payment for Order ${payment.orderId} updated to Paid.`);
-
-            // Send SMS notification (if phone exists)
-            if (customerPhone) {
-                const smsMessage = `Your payment for Order ${payment.orderId} was successful!`;
-                try {
-                    await sendSmsNotification(customerPhone, smsMessage);
-                } catch (smsError) {
-                    console.error(`❌ Twilio SMS error: ${smsError.message}`);
-                }
-            }
-
-            // Send Email notification (if email exists)
-            if (customerEmail) {
-                const emailSubject = "Payment Confirmation for Your Order";
-                const emailHtml = ` <div style="font-family: Arial, sans-serif; max-width: 600px; margin: auto; padding: 24px; background-color: #f9f9f9; border-radius: 8px; box-shadow: 0 2px 6px rgba(0,0,0,0.05);">
-                                        <h2 style="color: #333;">Payment Confirmation</h2>
-
-                                        <p style="color: #555; font-size: 16px;">Dear Customer,</p>
-
-                                        <p style="color: #555; font-size: 16px;">
-                                            We’re happy to let you know that your payment for <strong style="color: #333;">Order #${payment.orderId}</strong> was successfully processed.
-                                        </p>
-
-                                        <div style="margin: 24px 0; padding: 16px; background-color: #ffffff; border: 1px solid #ddd; border-radius: 6px;">
-                                            <p style="margin: 0; font-size: 16px;"><strong>Amount:</strong> $${payment.amount.toFixed(2)} ${payment.currency?.toUpperCase()}</p>
-                                            <p style="margin: 0; font-size: 16px;"><strong>Status:</strong> ${payment.status}</p>
-                                            <p style="margin: 0; font-size: 16px;"><strong>Date:</strong> ${new Date(payment.createdAt).toLocaleString()}</p>
-                                        </div>
-
-                                        <p style="color: #555; font-size: 16px;">Thank you for choosing our service. If you have any questions, feel free to reply to this email.</p>
-
-                                        <p style="margin-top: 32px; color: #888; font-size: 14px;">— SkyDish Food Delivery Team</p>
-                                    </div>
-                                    `;
-                const emailText = `Dear Customer, Your payment for Order ${payment.orderId} was successful! Thank you for your order.`;
-                try {
-                    await sendEmailNotification(customerEmail, emailSubject, emailHtml, emailText);
-                } catch (emailError) {
-                    console.error(`❌ Email sending error: ${emailError.message}`);
-                }
-            }
-        } else if (event.type === "payment_intent.payment_failed" && payment.status !== "Failed") {
-            payment.status = "Failed";
-            await payment.save();
-            console.log(`❌ Payment for Order ${payment.orderId} updated to Failed.`);
-
-            if (customerPhone) {
-                const smsMessage = `Your payment for Order ${payment.orderId} failed. Please try again. ❌`;
-                try {
-                    await sendSmsNotification(customerPhone, smsMessage);
-                } catch (smsError) {
-                    console.error(`❌ Twilio SMS error: ${smsError.message}`);
-                }
-            }
-
-            if (customerEmail) {
-                const emailSubject = "Payment Failure for Your Order";
-                const emailHtml = `<p>Dear Customer,</p>
-                           <p>Unfortunately, your payment for Order <strong>${payment.orderId}</strong> failed. Please try again.</p>`;
-                const emailText = `Dear Customer, your payment for Order ${payment.orderId} failed. Please try again.`;
-                try {
-                    await sendEmailNotification(customerEmail, emailSubject, emailHtml, emailText);
-                } catch (emailError) {
-                    console.error(`❌ Email sending error: ${emailError.message}`);
-                }
-            }
-        } else {
-            console.log(`Payment for Order ${payment.orderId} already updated to ${payment.status}.`);
-        }
-    } catch (err) {
-        console.error("❌ Error updating payment status in DB:", err.message);
-        return res.status(500).json({ error: "Database update failed" });
+      // Se libera el evento para que Stripe pueda reintentarlo.
+      await Evento.deleteOne({ eventoId: evento.id }).catch(() => {});
+      console.error('Error procesando el evento:', err);
+      return res.status(500).json({ error: 'Error procesando el evento.' });
     }
 
     res.json({ received: true });
-});
+  })
+);
 
 module.exports = router;

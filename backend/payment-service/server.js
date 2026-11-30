@@ -1,57 +1,49 @@
-require("dotenv").config();
-const express = require("express");
-const cors = require("cors");
-const connectDB = require("./config/db");
-const swaggerJsDoc = require("swagger-jsdoc");
-const swaggerUi = require("swagger-ui-express");
+// backend/payment-service/server.js
+require('dotenv').config();
+const express = require('express');
+const cors = require('cors');
+const connectDB = require('./config/db');
 
-const paymentRoutes = require("./routes/paymentRoutes");
-const webhookRoutes = require("./routes/webhookRoutes");
-
-// Connect to MongoDB
-connectDB();
+const pagosRoutes = require('./routes/pagosRoutes');
+const webhookRoutes = require('./routes/webhookRoutes');
 
 const app = express();
 
-// Enable CORS for your frontend
 // Orígenes permitidos (separados por coma). En Azure: URL de Static Web Apps.
-const allowedOrigins = (process.env.CORS_ORIGIN || "http://localhost:3000").split(",").map((o) => o.trim());
+const allowedOrigins = (process.env.CORS_ORIGIN || 'http://localhost:3000')
+  .split(',')
+  .map((origen) => origen.trim());
 app.use(cors({ origin: allowedOrigins }));
 
-// IMPORTANT: Mount the webhook route with raw body parsing BEFORE JSON parser middleware.
-app.use("/api/payment/webhook", express.raw({ type: "application/json" }), webhookRoutes);
+// El webhook necesita el cuerpo crudo para verificar la firma de Stripe:
+// se monta ANTES del parser JSON.
+app.use('/api/payment/webhook', express.raw({ type: 'application/json' }), webhookRoutes);
 
-// JSON parser for all other routes
 app.use(express.json());
-app.use(express.urlencoded({ extended: true }));
 
-// Swagger Configuration (optional)
-const swaggerOptions = {
-  definition: {
-    openapi: "3.0.0",
-    info: {
-      title: "Payment Service API",
-      version: "1.0.0",
-      description: "API documentation for Payment Microservice (Stripe Integration)",
-    },
-  },
-  apis: ["./routes/*.js"],
-};
-const swaggerDocs = swaggerJsDoc(swaggerOptions);
-app.use("/api-docs", swaggerUi.serve, swaggerUi.setup(swaggerDocs));
+app.get('/', (req, res) => res.send('Payment Service Running...'));
 
-// Mount payment routes
-app.use("/api/payment", paymentRoutes);
+// Cobros con Stripe (el importe sale del total del pedido).
+app.use('/api/pagos', pagosRoutes);
 
-app.get("/", (req, res) => res.send("Payment Service Running"));
+// 404
+app.use((req, res, next) => {
+  const error = new Error('Not Found');
+  error.status = 404;
+  next(error);
+});
+
+// Manejador de errores: siempre al final.
+app.use((err, req, res, next) => {
+  console.error(err);
+  res.status(err.status || 500).json({ message: err.message || 'Error interno del servidor.' });
+});
+
+connectDB();
 
 const PORT = process.env.PORT || 5004;
 if (process.env.NODE_ENV !== 'test') {
-  app.listen(PORT, () => {
-    console.log(`🚀 Payment Service running on port ${PORT}`);
-    console.log(`🌍 API Base URL: http://localhost:${PORT}`);
-    console.log(`📖 Swagger API Docs: http://localhost:${PORT}/api-docs`);
-  });
+  app.listen(PORT, () => console.log(`🚀 Payment Service running on port ${PORT}`));
 }
 
 module.exports = app;
