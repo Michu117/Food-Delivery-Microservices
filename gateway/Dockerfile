@@ -5,7 +5,6 @@ FROM nginx:1.27-alpine
 ENV AUTH_HOST=ca-auth \
     RESTAURANT_HOST=ca-restaurant \
     ORDER_HOST=ca-order \
-    DELIVERY_HOST=ca-delivery \
     PAYMENT_HOST=ca-payment
 
 # La imagen oficial procesa /etc/nginx/templates/*.template con envsubst al iniciar

@@ -1,14 +1,12 @@
 import express from 'express';
 const router = express.Router();
 
-import jwt from 'jsonwebtoken';
 import Restaurant from '../models/Restaurant.js';
 import authMiddleware from '../middleware/authMiddleware.js';
 import upload from '../middleware/uploadMiddleware.js';
 
 
-// Datos públicos (sin credenciales del administrador) para que los clientes
-// puedan ver los restaurantes sin ser Super Admin.
+// Datos públicos para que los clientes puedan ver los locales sin autenticación.
 const PUBLIC_FIELDS = 'name ownerName location contactNumber profilePicture availability';
 
 router.get('/public', async (req, res) => {
@@ -31,61 +29,8 @@ router.get('/public/:id', async (req, res) => {
   }
 });
 
-// Register a new restaurant (with admin email and password)
-router.post('/register', upload.single('profilePicture'), async (req, res) => {
-  const { name, ownerName, location, contactNumber, email, password } = req.body;
-  const profilePicture = req.file ? `/uploads/${req.file.filename}` : '';
-
-  try {
-    const existingRestaurant = await Restaurant.findOne({
-      $or: [{ name }, { 'admin.email': email }],
-    });
-    if (existingRestaurant) {
-      return res.status(400).json({ message: 'Restaurant or Email already exists' });
-    }
-
-    const newRestaurant = new Restaurant({
-      name,
-      ownerName,
-      location,
-      contactNumber,
-      profilePicture,
-      admin: { email, password },
-    });
-
-    await newRestaurant.save();
-    res.status(201).json({ message: 'Restaurant and Admin registered successfully' });
-  } catch (err) {
-    console.error(err);
-    res.status(500).json({ message: 'Server Error' });
-  }
-});
-
-// Login restaurant admin
-router.post('/login', async (req, res) => {
-  const { email, password } = req.body;
-
-  try {
-    const restaurant = await Restaurant.findOne({ 'admin.email': email });
-    if (!restaurant) {
-      return res.status(400).json({ message: 'Invalid credentials' });
-    }
-
-    const isMatch = await restaurant.compareAdminPassword(password);
-    if (!isMatch) {
-      return res.status(400).json({ message: 'Invalid credentials' });
-    }
-
-    const token = jwt.sign({ id: restaurant._id }, process.env.JWT_SECRET, {
-      expiresIn: '30d',
-    });
-
-    res.status(200).json({ token });
-  } catch (err) {
-    console.error(err);
-    res.status(500).json({ message: 'Server Error' });
-  }
-});
+// Registro de locales: en el patio de comidas los locales los crea el admin
+// desde auth-service (POST /api/auth/usuarios) y su menú se gestiona aquí.
 
 router.get('/profile', authMiddleware, async (req, res) => {
   try {

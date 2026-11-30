@@ -5,7 +5,6 @@ import { Server } from "socket.io"; // Import Socket.io
 import connectDB from "./config/db.js";
 import cors from "cors";
 import orderRoutes from "./routes/orderRoutes.js";
-import userRoutes from "./routes/userRoutes.js";
 
 dotenv.config();
 connectDB();
@@ -24,7 +23,6 @@ app.use(express.json());
 
 // Routes
 app.use("/api/orders", orderRoutes);
-app.use("/api/users", userRoutes);
 
 
 // WebSocket Connection

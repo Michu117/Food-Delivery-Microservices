@@ -4,7 +4,6 @@ import mongoose from 'mongoose';
 import path from 'path';
 
 import restaurantRoutes from './routes/restaurantRoutes.js';
-import superAdminRoutes from './routes/superAdminRoutes.js';
 import foodItemRoutes from './routes/foodItemRoutes.js';
 import cors from 'cors';
 
@@ -19,7 +18,6 @@ app.use(express.json());
 
 // Routes
 app.use('/api/restaurant', restaurantRoutes);
-app.use('/api/superAdmin', superAdminRoutes);
 app.use('/api/food-items', foodItemRoutes);
 app.use('/uploads', express.static(path.join(process.cwd(), 'uploads')));
 

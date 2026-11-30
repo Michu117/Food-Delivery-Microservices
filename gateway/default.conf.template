@@ -36,7 +36,6 @@ server {
     location /auth/       { proxy_pass http://${AUTH_HOST}/; }
     location /restaurant/ { proxy_pass http://${RESTAURANT_HOST}/; }
     location /order/      { proxy_pass http://${ORDER_HOST}/; }
-    location /delivery/   { proxy_pass http://${DELIVERY_HOST}/; }
     # Incluye el webhook de Stripe: /payment/api/payment/webhook
     location /payment/    { proxy_pass http://${PAYMENT_HOST}/; }
 

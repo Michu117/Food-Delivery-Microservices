@@ -1,0 +1,113 @@
+# Entorno local de SkyDish ("Patio de comidas") con Docker Compose.
+#   cp .env.example .env     # opcional: las variables tienen valores por defecto
+#   docker compose up -d --build
+# Frontend clientes: http://localhost:3000
+# API Gateway:      http://localhost:8080  (/auth, /restaurant, /order, /payment)
+# Seed de demo:     docker compose logs seed
+# Las claves de terceros (Stripe, Twilio, Resend) son opcionales en local.
+
+x-backend-env: &backend-env
+  MONGO_URI: ${MONGO_URI:-mongodb://mongo:27017/skydish}
+  JWT_SECRET: ${JWT_SECRET:-skydish-local-jwt-secret}
+  JWT_EXPIRES_IN: ${JWT_EXPIRES_IN:-1d}
+  CORS_ORIGIN: ${CORS_ORIGIN:-http://localhost:3000}
+
+x-backend: &backend
+  restart: unless-stopped
+  depends_on:
+    mongo:
+      condition: service_healthy
+
+services:
+  mongo:
+    image: mongo:7
+    restart: unless-stopped
+    ports:
+      - "27017:27017"
+    volumes:
+      - mongo-data:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping')"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  auth:
+    <<: *backend
+    build: ./backend/auth-service
+    environment:
+      <<: *backend-env
+      PORT: 5001
+    ports: ["5001:5001"]
+
+  restaurant:
+    <<: *backend
+    build: ./backend/restaurant-service
+    environment:
+      <<: *backend-env
+      PORT: 5002
+    ports: ["5002:5002"]
+    volumes:
+      - restaurant-uploads:/app/uploads
+
+  payment:
+    <<: *backend
+    build: ./backend/payment-service
+    environment:
+      <<: *backend-env
+      PORT: 5004
+      STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY:-sk_test_placeholder}
+      STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET:-whsec_placeholder}
+      TWILIO_ACCOUNT_SID: ${TWILIO_ACCOUNT_SID:-}
+      TWILIO_AUTH_TOKEN: ${TWILIO_AUTH_TOKEN:-}
+      TWILIO_PHONE_NUMBER: ${TWILIO_PHONE_NUMBER:-}
+      # Placeholder: emailService.js lanza si la variable llega vacía.
+      RESEND_API_KEY: ${RESEND_API_KEY:-re_placeholder}
+    ports: ["5004:5004"]
+
+  order:
+    <<: *backend
+    build: ./backend/order-service
+    environment:
+      <<: *backend-env
+      PORT: 5005
+    ports: ["5005:5005"]
+
+  gateway:
+    build: ./gateway
+    restart: unless-stopped
+    environment:
+      AUTH_HOST: auth:5001
+      RESTAURANT_HOST: restaurant:5002
+      ORDER_HOST: order:5005
+      PAYMENT_HOST: payment:5004
+    ports: ["8080:80"]
+    depends_on: [auth, restaurant, order, payment]
+
+  # Frontend compilado (CRA) servido con Nginx.
+  web:
+    build:
+      context: ./frontend
+      args:
+        REACT_APP_API_URL: ${REACT_APP_API_URL:-http://localhost:8080}
+        # Clave publicable de Stripe (pk_test_...): es pública por diseño y se
+        # incrusta en el JavaScript del navegador.
+        REACT_APP_STRIPE_PUBLISHABLE_KEY: ${STRIPE_PUBLISHABLE_KEY:-pk_test_51R7BoLD3879aJGnP0qm7bPLeIJ8mAWYwCnXYrZTJXrfxlXSAYx09gWzalsvVQ43bCfnRDkdXplee8pCW1UNcNXgr00PY7ZxlJF}
+    ports: ["3000:80"]
+    depends_on: [gateway]
+
+  # Carga los datos de demostración una sola vez (idempotente):
+  #   docker compose logs seed
+  seed:
+    build: ./scripts
+    environment:
+      MONGO_URI: ${MONGO_URI:-mongodb://mongo:27017/skydish}
+      SEED_PASSWORD: ${SEED_PASSWORD:-SkyDish2026!}
+    depends_on:
+      mongo:
+        condition: service_healthy
+    restart: "no"
+
+volumes:
+  mongo-data:
+  restaurant-uploads:
