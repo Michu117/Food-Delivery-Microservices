@@ -82,6 +82,8 @@ services:
     environment:
       <<: *backend-env
       PORT: 5005
+      # Servicio de locales: de aquí salen los precios reales de cada pedido.
+      RESTAURANT_URL: ${RESTAURANT_URL:-http://restaurant:5002}
     ports: ["5005:5005"]
 
   gateway:

@@ -1,45 +1,57 @@
-import express from "express";
-import dotenv from "dotenv";
-import http from "http"; // Needed for WebSockets
-import { Server } from "socket.io"; // Import Socket.io
-import connectDB from "./config/db.js";
-import cors from "cors";
-import orderRoutes from "./routes/orderRoutes.js";
+// backend/order-service/index.js
+// Pedidos del patio de comidas + Socket.IO en tiempo real.
+import 'dotenv/config.js';
+import express from 'express';
+import cors from 'cors';
+import http from 'http';
+import { Server } from 'socket.io';
 
-dotenv.config();
-connectDB();
+import connectDB from './config/db.js';
+import pedidosRoutes from './routes/pedidosRoutes.js';
+import subpedidosRoutes from './routes/subpedidosRoutes.js';
+import internalRoutes from './routes/internalRoutes.js';
+import { montarSockets } from './sockets.js';
+
+const allowedOrigins = (process.env.CORS_ORIGIN || 'http://localhost:3000')
+  .split(',')
+  .map((origen) => origen.trim());
 
 const app = express();
-
-const server = http.createServer(app);
-const io = new Server(server, {
-    cors: {
-        origin: "*", // Allow frontend connections
-        methods: ["GET", "POST"]
-    }
-});
-app.use(cors());
+app.use(cors({ origin: allowedOrigins, credentials: true }));
 app.use(express.json());
 
-// Routes
-app.use("/api/orders", orderRoutes);
-
-
-// WebSocket Connection
-io.on("connection", (socket) => {
-    console.log("A user connected: ", socket.id);
-
-    // Listen for order status updates
-    socket.on("orderStatusUpdate", (data) => {
-        console.log("Order Update:", data);
-        io.emit("updateOrder", data); // Broadcast update to all clients
-    });
-
-    socket.on("disconnect", () => {
-        console.log("A user disconnected:", socket.id);
-    });
+app.get('/', (req, res) => {
+  res.send('Order Service Running...');
 });
 
+app.use('/api/pedidos', pedidosRoutes);
+app.use('/api/subpedidos', subpedidosRoutes);
+// Servicio → servicio (x-internal-key). El gateway no la expone.
+app.use('/internal', internalRoutes);
+
+// 404
+app.use((req, res, next) => {
+  const error = new Error('Not Found');
+  error.status = 404;
+  next(error);
+});
+
+// Manejador de errores: siempre al final.
+app.use((err, req, res, next) => {
+  console.error(err);
+  res.status(err.status || 500).json({ message: err.message || 'Error interno del servidor.' });
+});
+
+// Socket.IO comparte el servidor HTTP con Express.
+const server = http.createServer(app);
+const io = new Server(server, {
+  cors: { origin: allowedOrigins, credentials: true, methods: ['GET', 'POST'] },
+});
+montarSockets(io);
+app.set('io', io);
+
+connectDB();
+
 const PORT = process.env.PORT || 5005;
-// Se usa server.listen (no app.listen) para que Socket.IO comparta el puerto HTTP.
-server.listen(PORT, () => console.log(`Order Service running on port ${PORT}`));
+// Se usa server.listen (no app.listen) para que Socket.IO comparta el puerto.
+server.listen(PORT, () => console.log(`🚀 Order Service running on port ${PORT}`));
