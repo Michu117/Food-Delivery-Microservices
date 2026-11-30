@@ -1,33 +1,22 @@
+// backend/restaurant-service/src/middleware/uploadMiddleware.js
 import multer from 'multer';
-import path from 'path';
 
-// Set storage engine
-const storage = multer.diskStorage({
-  destination: function (req, file, cb) {
-    cb(null, 'uploads/'); // store in /uploads folder
-  },
-  filename: function (req, file, cb) {
-    const uniqueSuffix = Date.now() + '-' + Math.round(Math.random() * 1e9);
-    cb(null, uniqueSuffix + path.extname(file.originalname)); // e.g. 1234567890.jpg
-  },
-});
-
-// File type check (accept images only)
-const fileFilter = (req, file, cb) => {
-  const fileTypes = /jpeg|jpg|png/;
-  const extname = fileTypes.test(path.extname(file.originalname).toLowerCase());
-  const mimetype = fileTypes.test(file.mimetype);
-
-  if (extname && mimetype) {
-    cb(null, true);
-  } else {
-    cb(new Error('Only .jpg, .jpeg, .png files are allowed!'));
-  }
-};
-
+// Las imágenes llegan en memoria y guardarImagen() decide dónde escribirlas:
+// así la ruta de guardado queda centralizada (hoy uploads/, mañana Blob).
 const upload = multer({
-  storage: storage,
-  fileFilter: fileFilter,
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 5 * 1024 * 1024, files: 1 },
+  fileFilter: (req, file, cb) => {
+    const permitidos = ['image/jpeg', 'image/png', 'image/webp'];
+    if (permitidos.includes(file.mimetype)) {
+      cb(null, true);
+    } else {
+      // MulterError para que server.js lo responda con 400 y no 500.
+      const error = new multer.MulterError('LIMIT_UNEXPECTED_FILE');
+      error.message = 'Solo se permiten imágenes .jpg, .jpeg, .png o .webp.';
+      cb(error);
+    }
+  },
 });
 
 export default upload;

@@ -1,51 +1,54 @@
 import 'dotenv/config.js';
 import express from 'express';
 import mongoose from 'mongoose';
-import path from 'path';
-
-import restaurantRoutes from './routes/restaurantRoutes.js';
-import foodItemRoutes from './routes/foodItemRoutes.js';
 import cors from 'cors';
 
+import localesRoutes from './routes/localesRoutes.js';
+import platosRoutes from './routes/platosRoutes.js';
+import internalRoutes from './routes/internalRoutes.js';
+import { DIR_UPLOADS } from './utils/imagenes.js';
 
 const app = express();
 
-app.use(cors());
-// Middleware to parse JSON data
+const allowedOrigins = (process.env.CORS_ORIGIN || 'http://localhost:3000')
+  .split(',')
+  .map((o) => o.trim());
+app.use(cors({ origin: allowedOrigins, credentials: true }));
 app.use(express.json());
 
-
-
-// Routes
-app.use('/api/restaurant', restaurantRoutes);
-app.use('/api/food-items', foodItemRoutes);
-app.use('/uploads', express.static(path.join(process.cwd(), 'uploads')));
-
-// Test route
 app.get('/', (req, res) => {
   res.send('Restaurant Service Running...');
 });
 
-// MongoDB connection
-mongoose.connect(process.env.MONGO_URI, {})
-  .then(() => console.log('✅ MongoDB Connected'))
-  .catch(err => console.log('MongoDB connection error:', err));
+// Consulta pública + CRUD de locales (admin) + menú del propio local.
+app.use('/api/locales', localesRoutes);
+app.use('/api/platos', platosRoutes);
+// Servicio → servicio (x-internal-key). El gateway no la expone.
+app.use('/internal', internalRoutes);
+// Imágenes de locales y platos.
+app.use('/uploads', express.static(DIR_UPLOADS));
 
-// Error handling middleware
+// 404
 app.use((req, res, next) => {
   const error = new Error('Not Found');
   error.status = 404;
   next(error);
 });
 
-app.use((error, req, res, next) => {
-  res.status(error.status || 500);
-  res.json({
-    message: error.message,
-    stack: error.stack,
-  });
+// Manejador de errores: siempre al final.
+app.use((err, req, res, next) => {
+  console.error(err);
+  const status = err.name === 'MulterError' ? 400 : err.status || 500;
+  res.status(status).json({ message: err.message || 'Error interno del servidor.' });
 });
 
-// Start server
+mongoose
+  .connect(process.env.MONGO_URI)
+  .then(() => console.log('✅ MongoDB Connected – Restaurant Service'))
+  .catch((err) => {
+    console.error('❌ MongoDB Connection Error:', err);
+    process.exit(1);
+  });
+
 const PORT = process.env.PORT || 5002;
-app.listen(PORT, () => console.log(`🚀 Server running on port ${PORT}`));
+app.listen(PORT, () => console.log(`🚀 Restaurant Service running on port ${PORT}`));
