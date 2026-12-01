@@ -106,6 +106,27 @@ exports.yo = async (req, res, next) => {
   }
 };
 
+// @desc    Lista usuarios. El admin lo usa para ver las cocinas de cada local
+//          antes de dar de alta una nueva.
+// @route   GET /api/auth/usuarios?rol=local
+// @access  Privado (solo admin)
+exports.listarUsuarios = async (req, res, next) => {
+  try {
+    const filtro = {};
+    if (req.query.rol) {
+      if (!['admin', 'local', 'cliente'].includes(req.query.rol)) {
+        return res.status(400).json({ message: 'rol debe ser admin, local o cliente.' });
+      }
+      filtro.rol = req.query.rol;
+    }
+
+    const usuarios = await Usuario.find(filtro).sort({ nombre: 1 });
+    res.json(usuarios.map(usuarioPublico));
+  } catch (err) {
+    next(err);
+  }
+};
+
 // @desc    Crea usuarios 'local' de un local (el admin da de alta a las cocinas).
 // @route   POST /api/auth/usuarios
 // @access  Privado (solo admin)

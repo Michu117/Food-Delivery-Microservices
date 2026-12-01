@@ -1,104 +1,88 @@
-// src/components/Header.jsx
-import { useState, useEffect, useRef } from "react";
-import { motion } from "framer-motion";
-import { Link, useNavigate } from "react-router-dom";
-import { FaUserCircle } from "react-icons/fa";      // profile icon
-import "../styles/header.css";
-import Sidebar from "./Sidebar";
+// src/components/Header.js
+// Barra superior con el menú según el rol de la sesión.
+import React from 'react';
+import { Link, NavLink, useNavigate } from 'react-router-dom';
+import { FaShoppingBasket, FaUserCircle } from 'react-icons/fa';
+import { useAuth } from '../context/AuthContext';
+import { useCart } from '../context/CartContext';
+
+const CLASES = ({ isActive }) => `nav-link${isActive ? ' activo' : ''}`;
 
 function Header() {
-  const [isSidebarOpen, setSidebarOpen] = useState(false);
-  const [isLoggedIn, setLoggedIn] = useState(false);
-  const [showDropdown, setShowDropdown] = useState(false);
+  const { usuario, salir } = useAuth();
+  const { cantidad } = useCart();
   const navigate = useNavigate();
-  const dropdownRef = useRef();
 
-  // On mount, check token presence
-  useEffect(() => {
-    const token = localStorage.getItem("token");
-    setLoggedIn(!!token);
-  }, []);
+  const cerrarSesion = () => {
+    salir();
+    navigate('/');
+  };
 
-  // Close dropdown if click outside
-  useEffect(() => {
-    function handleClickOutside(e) {
-      if (dropdownRef.current && !dropdownRef.current.contains(e.target)) {
-        setShowDropdown(false);
-      }
+  const enlaces = () => {
+    if (!usuario) {
+      return (
+        <>
+          <NavLink to="/" className={CLASES} end>Locales</NavLink>
+          <NavLink to="/login" className={CLASES}>Iniciar sesión</NavLink>
+          <NavLink to="/registro" className={`nav-link registro`}>Registrarse</NavLink>
+        </>
+      );
     }
-    document.addEventListener("mousedown", handleClickOutside);
-    return () => document.removeEventListener("mousedown", handleClickOutside);
-  }, [dropdownRef]);
-
-  const toggleSidebar = () => setSidebarOpen(open => !open);
-
-  const handleLogout = () => {
-    localStorage.removeItem("token");
-    setLoggedIn(false);
-    setShowDropdown(false);
-    navigate("/");  // redirect home
+    if (usuario.rol === 'cliente') {
+      return (
+        <>
+          <NavLink to="/" className={CLASES} end>Locales</NavLink>
+          <NavLink to="/pedidos" className={CLASES}>Mis pedidos</NavLink>
+          <NavLink to="/carrito" className={CLASES}>
+            <FaShoppingBasket /> Carrito
+            {cantidad > 0 && <span className="badge-carrito">{cantidad}</span>}
+          </NavLink>
+        </>
+      );
+    }
+    if (usuario.rol === 'local') {
+      return (
+        <>
+          <NavLink to="/cocina" className={CLASES}>Cocina</NavLink>
+          <NavLink to="/mi-menu" className={CLASES}>Mi menú</NavLink>
+        </>
+      );
+    }
+    return (
+      <>
+        <NavLink to="/admin" className={CLASES} end>Panel</NavLink>
+        <NavLink to="/admin/locales" className={CLASES}>Locales</NavLink>
+        <NavLink to="/" className={CLASES} end>Ver la web</NavLink>
+      </>
+    );
   };
 
   return (
-    <>
-      <motion.header
-        className="home-header"
-        initial={{ y: -100, opacity: 0 }}
-        animate={{ y: 0, opacity: 1 }}
-        transition={{ duration: 0.5 }}
-      >
-        <div className="header-left">
-          <div className="hamburger-menu" onClick={toggleSidebar}>☰</div>
-          <Link to="/" className="logo">SkyDish</Link>
-        </div>
+    <header className="patio-header">
+      <div className="patio-header-interior">
+        <Link to="/" className="patio-logo">
+          🍽️ Patio de comidas
+        </Link>
 
-        <div className="header-right">
-          {!isLoggedIn ? (
+        <nav className="patio-nav">{enlaces()}</nav>
+
+        <div className="patio-sesion">
+          {usuario ? (
             <>
-              <Link to="/auth/login">
-                <motion.button className="login-button" whileHover={{ scale: 1.1 }} whileTap={{ scale: 0.9 }}>
-                  Login
-                </motion.button>
-              </Link>
-              <Link to="/auth/register">
-                <motion.button className="signup-button" whileHover={{ scale: 1.1 }} whileTap={{ scale: 0.9 }}>
-                  Signup
-                </motion.button>
-              </Link>
+              <span className="patio-usuario" title={usuario.email}>
+                <FaUserCircle /> {usuario.nombre}
+                <em className={`rol rol-${usuario.rol}`}>{usuario.rol}</em>
+              </span>
+              <button type="button" className="btn btn-link patio-salir" onClick={cerrarSesion}>
+                Salir
+              </button>
             </>
           ) : (
-            <div className="profile-container" ref={dropdownRef}>
-              {/* Profile Icon */}
-              <FaUserCircle
-                size={28}
-                className="profile-icon"
-                onClick={() => setShowDropdown(v => !v)}
-              />
-
-              {/* Dropdown Menu */}
-              {showDropdown && (
-                <motion.div
-                  className="profile-dropdown"
-                  initial={{ opacity: 0, y: -10 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ duration: 0.15 }}
-                >
-                  <Link to="/customer/profile" className="header_dropdown-item" onClick={() => setShowDropdown(false)}>
-                    My Profile
-                  </Link>
-                  <div className="header_dropdown-item logout" onClick={handleLogout}>
-                    Logout
-                  </div>
-                </motion.div>
-              )}
-            </div>
+            <span className="patio-usuario">Invitado</span>
           )}
         </div>
-      </motion.header>
-
-      <Sidebar isOpen={isSidebarOpen} onClose={() => setSidebarOpen(false)} isLoggedIn={isLoggedIn}
-        onLogout={handleLogout} />
-    </>
+      </div>
+    </header>
   );
 }
 

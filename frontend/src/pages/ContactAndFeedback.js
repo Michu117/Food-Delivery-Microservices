@@ -1,66 +1,83 @@
-import React from "react";
+// src/pages/ContactAndFeedback.js
+// El Header y el Footer los pone App.js en todas las rutas.
+// Los formularios son demostrativos: no hay backend de mensajería en la Unidad 2.
+import React, { useState } from "react";
 import "../styles/contactFeedback.css";
 import { FaUser, FaEnvelope, FaCommentDots, FaStar } from "react-icons/fa";
-import Header from "../components/Header";
-import Footer from "../components/Footer";
 
 function ContactAndFeedback() {
+  const [aviso, setAviso] = useState("");
+
+  // Sin backend detrás: evitamos que la página se recargue y avisamos al usuario.
+  const enviar = (mensaje) => (e) => {
+    e.preventDefault();
+    e.target.reset();
+    setAviso(mensaje);
+  };
+
   return (
     <div className="contact-feedback-page">
-      <Header />
       <section className="contact-feedback-hero-section">
-        <h1>We'd Love to Hear From You</h1>
-        <p>Contact us for any inquiries or share your valuable feedback to help us improve.</p>
+        <h1>Contanos qué te pareció</h1>
+        <p>
+          Escribinos con cualquier duda o sugerencia sobre el patio de comidas. Leemos todos los
+          mensajes.
+        </p>
       </section>
+
+      {aviso && (
+        <div className="alert alert-success" role="status">
+          {aviso}
+        </div>
+      )}
 
       <div className="contact-feedback-content-container">
         <section className="contact-feedback-section">
-          <h2>Contact Us</h2>
-          <form>
+          <h2>Contacto</h2>
+          <form onSubmit={enviar("¡Gracias! Recibimos tu mensaje y te responderemos a la brevedad.")}>
             <div className="contact-feedback-form-group">
-              <label htmlFor="name" className="contact-feedback-label"><FaUser /> Name:</label>
-              <input type="text" id="name" name="name" placeholder="Your Name" required className="contact-feedback-input" />
+              <label htmlFor="name" className="contact-feedback-label"><FaUser /> Nombre:</label>
+              <input type="text" id="name" name="name" placeholder="Tu nombre" required className="contact-feedback-input" />
             </div>
 
             <div className="contact-feedback-form-group">
-              <label htmlFor="email" className="contact-feedback-label"><FaEnvelope /> Email:</label>
-              <input type="email" id="email" name="email" placeholder="Your Email" required className="contact-feedback-input" />
+              <label htmlFor="email" className="contact-feedback-label"><FaEnvelope /> Correo:</label>
+              <input type="email" id="email" name="email" placeholder="tu@correo.com" required className="contact-feedback-input" />
             </div>
 
             <div className="contact-feedback-form-group">
-              <label htmlFor="message" className="contact-feedback-label"><FaCommentDots /> Message:</label>
-              <textarea id="message" name="message" placeholder="Your Message" required className="contact-feedback-textarea"></textarea>
+              <label htmlFor="message" className="contact-feedback-label"><FaCommentDots /> Mensaje:</label>
+              <textarea id="message" name="message" placeholder="Tu mensaje" required className="contact-feedback-textarea" />
             </div>
 
-            <button type="submit" className="contact-feedback-button">Send Message</button>
+            <button type="submit" className="contact-feedback-button">Enviar mensaje</button>
           </form>
         </section>
 
         <section className="feedback-section">
-          <h2>Feedback</h2>
-          <form>
+          <h2>Opinión</h2>
+          <form onSubmit={enviar("¡Gracias por calificar la experiencia del patio!")}>
             <div className="contact-feedback-form-group">
-              <label htmlFor="rating" className="contact-feedback-label"><FaStar /> Rate Us:</label>
+              <label htmlFor="rating" className="contact-feedback-label"><FaStar /> Calificación:</label>
               <select id="rating" name="rating" required className="contact-feedback-select">
-                <option value="">Select Rating</option>
-                <option value="1">1 - Poor</option>
-                <option value="2">2 - Fair</option>
-                <option value="3">3 - Good</option>
-                <option value="4">4 - Very Good</option>
-                <option value="5">5 - Excellent</option>
+                <option value="">Elige una opción…</option>
+                <option value="1">1 - Mala</option>
+                <option value="2">2 - Regular</option>
+                <option value="3">3 - Buena</option>
+                <option value="4">4 - Muy buena</option>
+                <option value="5">5 - Excelente</option>
               </select>
             </div>
 
             <div className="contact-feedback-form-group">
-              <label htmlFor="feedback" className="contact-feedback-label"><FaCommentDots /> Your Feedback:</label>
-              <textarea id="feedback" name="feedback" placeholder="Your Feedback" required className="contact-feedback-textarea"></textarea>
+              <label htmlFor="feedback" className="contact-feedback-label"><FaCommentDots /> Comentario:</label>
+              <textarea id="feedback" name="feedback" placeholder="Contanos más" required className="contact-feedback-textarea" />
             </div>
 
-            <button type="submit" className="contact-feedback-button">Submit Feedback</button>
+            <button type="submit" className="contact-feedback-button">Enviar opinión</button>
           </form>
         </section>
       </div>
-      <Footer />
     </div>
   );
 }

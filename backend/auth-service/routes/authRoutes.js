@@ -10,6 +10,7 @@ router.post('/login', authController.login);
 
 // Autenticadas
 router.get('/yo', verificarToken(), authController.yo);
+router.get('/usuarios', verificarToken(['admin']), authController.listarUsuarios);
 router.post('/usuarios', verificarToken(['admin']), authController.crearUsuario);
 
 module.exports = router;

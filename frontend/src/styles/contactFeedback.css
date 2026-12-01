@@ -1,4 +1,6 @@
 /* Redesigned Contact and Feedback Page Styles */
+@import './colors.css';
+
 .contact-feedback-page {
   font-family: Arial, sans-serif;
   background-color: var(--color-light-gray);
