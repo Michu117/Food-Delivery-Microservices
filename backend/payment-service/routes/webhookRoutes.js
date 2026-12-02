@@ -70,6 +70,15 @@ async function procesar(evento) {
     body: JSON.stringify({ pagoId: intento.id }),
     signal: AbortSignal.timeout(8000),
   });
+  if (respuesta.status === 409) {
+    // El pedido se canceló antes de que llegara el pago: Stripe ya cobró, así
+    // que se deja constancia para devolver el dinero. No se reintenta.
+    console.error(`Evento ${evento.id}: el pedido ${pedidoId} está cancelado; hay que reembolsar ${intento.id}.`);
+    pago.estado = 'reembolso_pendiente';
+    pago.eventoId = evento.id;
+    await pago.save();
+    return;
+  }
   if (!respuesta.ok) {
     throw new Error(`order-service respondió ${respuesta.status} al marcar el pedido como pagado.`);
   }

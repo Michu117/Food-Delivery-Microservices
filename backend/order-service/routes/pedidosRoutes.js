@@ -3,7 +3,7 @@
 import express from 'express';
 import mongoose from 'mongoose';
 
-import Pedido, { ESTADOS_SUBPEDIDO } from '../models/pedidoModel.js';
+import Pedido, { ESTADOS_SUBPEDIDO, redondear } from '../models/pedidoModel.js';
 import Contador from '../models/contadorModel.js';
 import { asyncHandler } from '../utils/http.js';
 import { emitirPedido } from '../sockets.js';
@@ -165,8 +165,8 @@ router.post(
         precio: plato.precio,
         cantidad,
       });
-      subpedido.subtotal += plato.precio * cantidad;
-      total += plato.precio * cantidad;
+      subpedido.subtotal = redondear(subpedido.subtotal + plato.precio * cantidad);
+      total = redondear(total + plato.precio * cantidad);
     }
 
     const pedido = await Pedido.create({
@@ -198,9 +198,46 @@ router.patch(
     const pedido = await Pedido.findById(req.params.id);
     if (!pedido) return res.status(404).json({ message: 'Pedido no encontrado.' });
 
+    if (pedido.estado === 'cancelado') {
+      return res.status(409).json({ message: 'El pedido está cancelado.' });
+    }
+
     // Idempotente: si ya estaba pagado, se devuelve igual.
     if (!pedido.marcarPagado()) return res.status(200).json(pedido);
 
+    await pedido.save();
+    emitirPedido(req.app.get('io'), pedido);
+    res.status(200).json(pedido);
+  })
+);
+
+// ------------------------------------------------------------- cancelación
+
+// El cliente (dueño) o el admin cancelan un pedido que aún no se pagó. Los
+// subpedidos se quedan en esperando_pago: las cocinas nunca los llegan a ver.
+router.patch(
+  '/:id/cancelar',
+  verificarToken(['cliente', 'admin']),
+  asyncHandler(async (req, res) => {
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(400).json({ message: 'Id de pedido no válido.' });
+    }
+
+    const pedido = await Pedido.findById(req.params.id);
+    if (!pedido) return res.status(404).json({ message: 'Pedido no encontrado.' });
+
+    if (req.user.rol !== 'admin' && String(pedido.clienteId) !== String(req.user.id)) {
+      return res.status(403).json({ message: 'Este pedido no te pertenece.' });
+    }
+
+    // Idempotente.
+    if (pedido.estado === 'cancelado') return res.status(200).json(pedido);
+
+    if (pedido.estado !== 'pendiente_pago') {
+      return res.status(409).json({ message: 'El pedido ya está pagado y no se puede cancelar.' });
+    }
+
+    pedido.estado = 'cancelado';
     await pedido.save();
     emitirPedido(req.app.get('io'), pedido);
     res.status(200).json(pedido);

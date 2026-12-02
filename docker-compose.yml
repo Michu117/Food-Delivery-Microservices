@@ -4,7 +4,7 @@
 # Frontend clientes: http://localhost:3000
 # API Gateway:      http://localhost:8080  (/auth, /restaurant, /order, /payment)
 # Seed de demo:     docker compose logs seed
-# Las claves de terceros (Stripe, Twilio, Resend) son opcionales en local.
+# La clave de Stripe es opcional en local (sin ella solo funciona el pago en caja).
 
 x-backend-env: &backend-env
   MONGO_URI: ${MONGO_URI:-mongodb://mongo:27017/skydish}

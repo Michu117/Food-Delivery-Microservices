@@ -42,6 +42,7 @@ export default function Pedido() {
   const [error, setError] = useState('');
   const [cargando, setCargando] = useState(true);
   const [mostrarPago, setMostrarPago] = useState(false);
+  const [cancelando, setCancelando] = useState(false);
   const [parametros] = useSearchParams();
 
   const refrescar = useCallback(() => {
@@ -68,6 +69,20 @@ export default function Pedido() {
     const relojId = window.setInterval(refrescar, 4000);
     return () => window.clearInterval(relojId);
   }, [pedido, refrescar]);
+
+  const cancelar = async () => {
+    if (!window.confirm('¿Cancelar este pedido? No se puede deshacer.')) return;
+    setCancelando(true);
+    setError('');
+    try {
+      const res = await api.patch(`/order/api/pedidos/${id}/cancelar`);
+      setPedido(res.data);
+    } catch (err) {
+      setError(mensajeDe(err));
+    } finally {
+      setCancelando(false);
+    }
+  };
 
   if (cargando) return <p className="text-muted">Cargando tu pedido…</p>;
   if (error) return <div className="alert alert-danger">{error}</div>;
@@ -108,6 +123,10 @@ export default function Pedido() {
         <div className="alert alert-success aviso-retiro">
           ✅ <strong>Listo para retirar en {listos.map((s) => s.localNombre).join(', ')}</strong>
         </div>
+      )}
+
+      {pedido.estado === 'cancelado' && (
+        <div className="alert alert-secondary">Este pedido fue cancelado.</div>
       )}
 
       {pendiente && pedido.metodoPago === 'caja' && (
@@ -173,7 +192,19 @@ export default function Pedido() {
 
       <div className="d-flex justify-content-between align-items-center mt-4">
         <strong>Total {dinero(pedido.total)}</strong>
-        <Link to="/pedidos" className="btn btn-outline-secondary">Ver todos mis pedidos</Link>
+        <div className="d-flex gap-2">
+          {pendiente && (
+            <button
+              type="button"
+              className="btn btn-outline-danger"
+              disabled={cancelando}
+              onClick={cancelar}
+            >
+              {cancelando ? 'Cancelando…' : 'Cancelar pedido'}
+            </button>
+          )}
+          <Link to="/pedidos" className="btn btn-outline-secondary">Ver todos mis pedidos</Link>
+        </div>
       </div>
     </div>
   );

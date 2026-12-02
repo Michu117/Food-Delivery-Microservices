@@ -64,6 +64,9 @@ router.post(
     if (pedido.metodoPago !== 'stripe') {
       return res.status(409).json({ message: 'Este pedido se paga en caja.' });
     }
+    if (pedido.estado === 'cancelado') {
+      return res.status(409).json({ message: 'El pedido está cancelado.' });
+    }
     if (pedido.estado !== 'pendiente_pago') {
       return res.status(409).json({ message: 'El pedido ya está pagado.' });
     }

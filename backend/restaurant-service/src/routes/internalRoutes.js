@@ -16,7 +16,7 @@ const router = express.Router();
 // Devuelve [{ platoId, nombre, precio, localId, localNombre, disponible }, ...]
 //
 // Los precios salen SIEMPRE de esta base, nunca del cliente. Si algún plato
-// no existe o no está disponible se rechaza la petición entera (400) con el
+// no existe, no está disponible o su local está cerrado se rechaza la petición entera (400) con el
 // detalle de qué ítems fallaron.
 router.post(
   '/platos/validar',
@@ -50,7 +50,7 @@ router.post(
     }
 
     // 2) Traer todos los platos de una, con el nombre del local.
-    const platos = await Plato.find({ _id: { $in: ids } }).populate('local', 'nombre');
+    const platos = await Plato.find({ _id: { $in: ids } }).populate('local', 'nombre abierto');
     const porId = new Map(platos.map((p) => [String(p._id), p]));
 
     // 3) Rechazar los inexistentes o no disponibles.
@@ -69,6 +69,10 @@ router.post(
       }
       if (!plato.local) {
         invalidos.push({ platoId, motivo: 'local_inexistente' });
+        continue;
+      }
+      if (!plato.local.abierto) {
+        invalidos.push({ platoId, motivo: 'local_cerrado' });
         continue;
       }
 

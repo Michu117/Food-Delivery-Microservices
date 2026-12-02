@@ -11,7 +11,7 @@ const pagoSchema = new mongoose.Schema(
     // Importe en unidades mayores (44.8), no en céntimos.
     monto: { type: Number, required: true },
     moneda: { type: String, default: 'usd' },
-    estado: { type: String, enum: ['pendiente', 'pagado', 'fallido'], default: 'pendiente' },
+    estado: { type: String, enum: ['pendiente', 'pagado', 'fallido', 'reembolso_pendiente'], default: 'pendiente' },
     // PaymentIntent de Stripe. El client_secret solo se devuelve al cliente.
     stripePaymentIntentId: { type: String, unique: true, sparse: true },
     stripeClientSecret: { type: String },

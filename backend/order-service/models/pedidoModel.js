@@ -8,7 +8,11 @@
 import mongoose from 'mongoose';
 
 // Estados del pedido, en orden.
-export const ESTADOS_PEDIDO = ['pendiente_pago', 'pagado', 'completado'];
+// `cancelado` solo es posible mientras el pedido sigue sin pagar.
+export const ESTADOS_PEDIDO = ['pendiente_pago', 'pagado', 'completado', 'cancelado'];
+
+// Importes siempre en centavos exactos (evita 26.700000000000003).
+export const redondear = (monto) => Math.round(Number(monto) * 100) / 100;
 
 // Estados de cada subpedido, en el orden en que avanza la cocina.
 // esperando_pago -> recibido lo decide el pago; el resto, el local.

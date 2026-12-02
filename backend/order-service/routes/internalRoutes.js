@@ -42,6 +42,12 @@ router.post(
     const pedido = await Pedido.findById(req.params.id);
     if (!pedido) return res.status(404).json({ message: 'Pedido no encontrado.' });
 
+    // Stripe cobró un pedido que el cliente o el admin ya cancelaron: no se
+    // reactiva; payment-service lo registra para devolver el dinero.
+    if (pedido.estado === 'cancelado') {
+      return res.status(409).json({ message: 'El pedido está cancelado.', cancelado: true });
+    }
+
     const pagoId = req.body && req.body.pagoId;
     const cambio = pedido.marcarPagado(pagoId);
 

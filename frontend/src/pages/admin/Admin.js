@@ -51,6 +51,20 @@ export default function Admin() {
     }
   };
 
+  const cancelar = async (pedido) => {
+    if (!window.confirm(`¿Cancelar el pedido #${String(pedido.turno).padStart(3, '0')}?`)) return;
+    setOcupado(pedido._id);
+    setError('');
+    try {
+      await api.patch(`/order/api/pedidos/${pedido._id}/cancelar`);
+      refrescar();
+    } catch (err) {
+      setError(mensajeDe(err));
+    } finally {
+      setOcupado('');
+    }
+  };
+
   // Solo cuenta lo que ya pasó por caja o está completado.
   const vendido = pedidos
     .filter((p) => p.estado === 'pagado' || p.estado === 'completado')
@@ -157,15 +171,25 @@ export default function Admin() {
                   </td>
                   <td className="text-end">
                     {pedido.estado === 'pendiente_pago' && (
-                      <button
-                        type="button"
-                        className="btn btn-sm btn-success"
-                        disabled={ocupado === pedido._id}
-                        onClick={() => cobrarEnCaja(pedido)}
-                      >
-                        <FaCashRegister />{' '}
-                        {ocupado === pedido._id ? '…' : 'Cobrar en caja'}
-                      </button>
+                      <div className="d-inline-flex gap-2">
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-success"
+                          disabled={ocupado === pedido._id}
+                          onClick={() => cobrarEnCaja(pedido)}
+                        >
+                          <FaCashRegister />{' '}
+                          {ocupado === pedido._id ? '…' : 'Cobrar en caja'}
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-outline-danger"
+                          disabled={ocupado === pedido._id}
+                          onClick={() => cancelar(pedido)}
+                        >
+                          Cancelar
+                        </button>
+                      </div>
                     )}
                   </td>
                 </tr>
