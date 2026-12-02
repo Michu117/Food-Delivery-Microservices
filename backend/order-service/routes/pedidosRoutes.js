@@ -3,7 +3,8 @@
 import express from 'express';
 import mongoose from 'mongoose';
 
-import Pedido, { ESTADOS_SUBPEDIDO, redondear } from '../models/pedidoModel.js';
+import Pedido, { ESTADOS_SUBPEDIDO } from '../models/pedidoModel.js';
+import { agruparCantidades, armarSubpedidos } from '../utils/pedidos.js';
 import Contador from '../models/contadorModel.js';
 import { asyncHandler } from '../utils/http.js';
 import { emitirPedido } from '../sockets.js';
@@ -95,23 +96,7 @@ router.post(
     }
 
     // Comprobamos la forma y juntamos las cantidades del mismo plato.
-    const invalidos = [];
-    const cantidades = new Map();
-
-    for (const item of items) {
-      const platoId = item && item.platoId;
-      const cantidad = item && item.cantidad;
-
-      if (typeof platoId !== 'string' || !platoId) {
-        invalidos.push({ platoId: platoId ?? null, motivo: 'plato_inexistente' });
-        continue;
-      }
-      if (!Number.isInteger(cantidad) || cantidad < 1) {
-        invalidos.push({ platoId, motivo: 'cantidad_invalida' });
-        continue;
-      }
-      cantidades.set(platoId, (cantidades.get(platoId) || 0) + cantidad);
-    }
+    const { cantidades, invalidos } = agruparCantidades(items);
 
     if (invalidos.length > 0) {
       return res.status(400).json({ message: 'Items inválidos.', invalidos });
@@ -147,33 +132,13 @@ router.post(
     }
 
     // Agrupamos por local y calculamos subtotales con los precios reales.
-    const porLocal = new Map();
-    let total = 0;
-
-    for (const plato of validados) {
-      const cantidad = cantidades.get(plato.platoId) || 0;
-
-      let subpedido = porLocal.get(plato.localId);
-      if (!subpedido) {
-        subpedido = { localId: plato.localId, localNombre: plato.localNombre, items: [], subtotal: 0 };
-        porLocal.set(plato.localId, subpedido);
-      }
-
-      subpedido.items.push({
-        platoId: plato.platoId,
-        nombre: plato.nombre,
-        precio: plato.precio,
-        cantidad,
-      });
-      subpedido.subtotal = redondear(subpedido.subtotal + plato.precio * cantidad);
-      total = redondear(total + plato.precio * cantidad);
-    }
+    const { subpedidos, total } = armarSubpedidos(validados, cantidades);
 
     const pedido = await Pedido.create({
       turno: await Contador.siguiente(`pedidos:${hoy()}`),
       clienteId: String(req.user.id),
       clienteNombre: req.user.nombre,
-      subpedidos: [...porLocal.values()],
+      subpedidos,
       total,
       metodoPago,
       estado: 'pendiente_pago',

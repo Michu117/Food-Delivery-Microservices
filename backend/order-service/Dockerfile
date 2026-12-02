@@ -1,22 +1,24 @@
 # Imagen de producción para Azure Container Apps y Docker Compose.
-# El contexto de build es `backend/` para que entre `common/` (middlewares
-# compartidos: verificarToken y verificarInterno).
+# Contexto de build: `backend/`, para que entre `common/` (verificarToken y
+# verificarInterno). Se conserva la estructura del repositorio: desde
+# /app/order-service se importa '../common/...' igual que en backend/.
 FROM node:20-slim
 WORKDIR /app/order-service
-ENV NODE_ENV=production
-ENV PORT=5005
+ENV NODE_ENV=production PORT=5005
 
-# Dependencias primero (aprovecha la caché de capas)
+# Dependencias primero (aprovecha la caché de capas).
 COPY order-service/package*.json ./
-RUN npm install --omit=dev --no-audit --no-fund && npm cache clean --force
+RUN npm ci --omit=dev --no-audit --no-fund && npm cache clean --force
 
-# Rutas relativas idénticas a las del repositorio: desde /app/order-service
-# se require '../common/...' igual que desde backend/order-service. `common`
-# vive fuera del node_modules del servicio, así que instala las suyas.
-COPY common /app/common
+# `common` vive fuera del node_modules del servicio: instala las suyas.
+COPY common/package*.json /app/common/
 RUN cd /app/common && npm ci --omit=dev --no-audit --no-fund && npm cache clean --force
+COPY common /app/common
+
 COPY order-service/ ./
 
 USER node
 EXPOSE 5005
+HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
+  CMD node -e "fetch('http://localhost:'+process.env.PORT+'/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
 CMD ["node", "index.js"]

@@ -14,7 +14,7 @@ ENV REACT_APP_API_URL=$REACT_APP_API_URL \
     CI=false
 
 COPY package*.json ./
-RUN npm ci --legacy-peer-deps || npm install --legacy-peer-deps
+RUN npm ci --legacy-peer-deps --no-audit --no-fund
 
 COPY . .
 RUN npm run build

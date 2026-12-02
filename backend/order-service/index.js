@@ -23,6 +23,7 @@ app.use(express.json());
 app.get('/', (req, res) => {
   res.send('Order Service Running...');
 });
+app.get('/health', (req, res) => res.send('ok'));
 
 app.use('/api/pedidos', pedidosRoutes);
 app.use('/api/subpedidos', subpedidosRoutes);

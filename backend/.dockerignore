@@ -1,11 +1,17 @@
-# .dockerignore del contexto de build `backend/` (Fase 2): el contexto pasa a
-# ser la carpeta `backend/` para que cada imagen incluya `backend/common/`.
+# Contexto de build `backend/`: cada imagen incluye su servicio y `common/`.
 **/node_modules
 **/.git
+**/.gitignore
 .env
-.env.*
+**/.env
+**/.env.*
+# Pruebas: no van en la imagen de producción.
+**/test
 **/__tests__
-**/k8s
+**/*.test.js
+# Imágenes subidas en local: solo entran las del seed.
+**/uploads/*
+!**/uploads/seed-*
 **/docker-compose.yml
 **/*.md
 **/readme.txt

@@ -19,6 +19,7 @@ app.use(express.json());
 app.get('/', (req, res) => {
   res.send('Restaurant Service Running...');
 });
+app.get('/health', (req, res) => res.send('ok'));
 
 // Consulta pública + CRUD de locales (admin) + menú del propio local.
 app.use('/api/locales', localesRoutes);

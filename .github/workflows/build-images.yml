@@ -1,6 +1,7 @@
 # Construye las imágenes de los microservicios y del gateway y las publica en
 # GitHub Container Registry (ghcr.io), gratis, en lugar de Azure Container Registry.
 #
+# Matriz sin delivery: auth, restaurant, order, payment y gateway.
 # El contexto de build de los servicios backend es `backend/` para que la imagen
 # incluya `backend/common/` (middlewares compartidos); el Dockerfile de cada
 # servicio se indica en `file`.
@@ -12,6 +13,7 @@ on:
     branches: [main, azure-deploy]
     paths:
       - "backend/**"
+      - "backend/common/**"
       - "gateway/**"
       - ".github/workflows/build-images.yml"
 

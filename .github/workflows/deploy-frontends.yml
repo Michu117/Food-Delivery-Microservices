@@ -1,13 +1,13 @@
-# Compila los dos frontends (clientes/restaurantes y repartidores) apuntando al
-# API Gateway y los publica como sitios web estáticos de Azure Storage.
+# Compila el frontend (una sola web: cliente / local / admin) apuntando al API
+# Gateway y lo publica como sitio web estático de Azure Storage.
 # (Static Web Apps no está disponible en las regiones permitidas por Azure for Students.)
 #
 # Configuración previa en GitHub (Settings > Secrets and variables > Actions),
 # con los valores que imprime infra/04-aplicaciones.sh:
-#   Variables: GATEWAY_URL, STORAGE_ACCOUNT_WEB, STORAGE_ACCOUNT_DRIVER,
+#   Variables: GATEWAY_URL, STORAGE_ACCOUNT_WEB,
 #              STRIPE_PUBLISHABLE_KEY (opcional, pk_test_...)
-#   Secretos:  AZURE_STORAGE_SAS_WEB, AZURE_STORAGE_SAS_DRIVER
-name: Frontends (Azure Storage)
+#   Secretos:  AZURE_STORAGE_SAS_WEB
+name: Frontend (Azure Storage)
 
 on:
   workflow_dispatch:
@@ -15,80 +15,55 @@ on:
     branches: [main, azure-deploy]
     paths:
       - "frontend/**"
-      - "delivery-service/frontend/**"
       - ".github/workflows/deploy-frontends.yml"
 
 permissions:
   contents: read
 
 jobs:
-  deploy:
+  web:
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - name: web
-            dir: frontend
-            account: STORAGE_ACCOUNT_WEB
-            sas: AZURE_STORAGE_SAS_WEB
-          - name: driver
-            dir: delivery-service/frontend
-            account: STORAGE_ACCOUNT_DRIVER
-            sas: AZURE_STORAGE_SAS_DRIVER
     defaults:
       run:
-        working-directory: ${{ matrix.dir }}
+        working-directory: frontend
     steps:
       - uses: actions/checkout@v4
 
       - name: Verificar configuración
         env:
           GATEWAY_URL: ${{ vars.GATEWAY_URL }}
+          ACCOUNT: ${{ vars.STORAGE_ACCOUNT_WEB }}
+          SAS: ${{ secrets.AZURE_STORAGE_SAS_WEB }}
         run: |
-          if [ -z "$GATEWAY_URL" ]; then
-            echo "::error::Falta la variable GATEWAY_URL (URL pública del gateway)."; exit 1
-          fi
+          [ -n "$GATEWAY_URL" ] || { echo "::error::Falta la variable GATEWAY_URL (URL pública del gateway)."; exit 1; }
+          [ -n "$ACCOUNT" ] || { echo "::error::Falta la variable STORAGE_ACCOUNT_WEB."; exit 1; }
+          [ -n "$SAS" ] || { echo "::error::Falta el secreto AZURE_STORAGE_SAS_WEB."; exit 1; }
 
       - uses: actions/setup-node@v4
         with:
           node-version: 20
-
-      - name: Reemplazar URLs de localhost por el API Gateway
-        env:
-          GW: ${{ vars.GATEWAY_URL }}
-        run: |
-          GW="${GW%/}"
-          find src -type f \( -name '*.js' -o -name '*.jsx' \) -exec sed -i \
-            -e "s#http://localhost:5001#${GW}/auth#g" \
-            -e "s#http://localhost:5002#${GW}/restaurant#g" \
-            -e "s#http://localhost:5003#${GW}/delivery#g" \
-            -e "s#http://localhost:5004#${GW}/payment#g" \
-            -e "s#http://localhost:5005#${GW}/order#g" {} +
-          echo "URLs restantes con localhost:"; grep -rn "localhost:50" src || echo "ninguna"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
 
       - name: Instalar dependencias
-        run: npm ci --legacy-peer-deps || npm install --legacy-peer-deps
+        run: npm ci --legacy-peer-deps --no-audit --no-fund
 
       - name: Compilar
         env:
           CI: "false"
-          REACT_APP_SOCKET_ORIGIN: ${{ vars.GATEWAY_URL }}
-          REACT_APP_SOCKET_PATH: /delivery/socket.io
+          REACT_APP_API_URL: ${{ vars.GATEWAY_URL }}
           STRIPE_KEY: ${{ vars.STRIPE_PUBLISHABLE_KEY }}
         run: |
-          # Solo se sobrescribe la clave de Stripe si la variable está definida
+          # Solo se sobrescribe la clave de Stripe (frontend/.env) si la variable existe.
           if [ -n "$STRIPE_KEY" ]; then export REACT_APP_STRIPE_PUBLISHABLE_KEY="$STRIPE_KEY"; fi
+          export REACT_APP_API_URL="${REACT_APP_API_URL%/}"
           npm run build
 
       - name: Publicar en Azure Storage (contenedor $web)
         env:
-          ACCOUNT: ${{ vars[matrix.account] }}
-          SAS: ${{ secrets[matrix.sas] }}
+          ACCOUNT: ${{ vars.STORAGE_ACCOUNT_WEB }}
+          SAS: ${{ secrets.AZURE_STORAGE_SAS_WEB }}
         run: |
-          if [ -z "$ACCOUNT" ] || [ -z "$SAS" ]; then
-            echo "::error::Faltan la variable ${{ matrix.account }} o el secreto ${{ matrix.sas }}."; exit 1
-          fi
           # index.html sin caché para que los cambios se vean de inmediato
           az storage blob upload-batch --account-name "$ACCOUNT" --sas-token "$SAS" \
             -d '$web' -s build --overwrite --only-show-errors \
@@ -96,4 +71,4 @@ jobs:
           az storage blob upload --account-name "$ACCOUNT" --sas-token "$SAS" \
             -c '$web' -n index.html -f build/index.html --overwrite --only-show-errors \
             --content-type "text/html" --content-cache-control "no-cache"
-          echo "Publicado en https://$ACCOUNT.z9.web.core.windows.net (la URL exacta la muestra el script 04)"
+          echo "Publicado en la URL web de la cuenta $ACCOUNT (la muestra infra/04-aplicaciones.sh)"
