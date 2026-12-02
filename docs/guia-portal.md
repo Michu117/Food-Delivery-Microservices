@@ -86,9 +86,9 @@ en *Inbound/Outbound security rules*:
 **Key vaults → + Create**: `kv-skydish-<sufijo>`, *Permission model* = **Azure role-based access control**.
 
 1. *Access control (IAM)* → asígnese **Key Vault Secrets Officer**.
-2. *Secrets* → cree: `mongo-uri`, `jwt-secret` (texto aleatorio largo), `stripe-secret-key`,
-   `stripe-webhook-secret`, `twilio-account-sid`, `twilio-auth-token`,
-   `twilio-phone-number`, `resend-api-key` (use `no-configurado` si no los tiene).
+2. *Secrets* → cree: `mongo-uri`, `jwt-secret` (texto aleatorio largo),
+   `internal-api-key` (otro texto aleatorio largo), `stripe-secret-key` y
+   `stripe-webhook-secret` (use `no-configurado` si no los tiene).
 
 ## 7. Identidad, logs y entorno de Container Apps (en `rg-skydish-app`)
 
@@ -104,7 +104,7 @@ en *Inbound/Outbound security rules*:
 
 ## 8. Container Apps
 
-Cree cinco apps con **Container Apps → + Create**, imagen
+Cree cuatro apps con **Container Apps → + Create**, imagen
 `ghcr.io/michu117/skydish-<servicio>:latest`, CPU **0,25** y memoria **0,5 Gi**,
 *Ingress* = **Limited to Container Apps Environment** (interno),
 *Scale* = mínimo **0**, máximo **1**, identidad `id-skydish-apps`:
@@ -113,33 +113,41 @@ Cree cinco apps con **Container Apps → + Create**, imagen
 |---|---|---|
 | `ca-auth` | skydish-auth | 5001 |
 | `ca-restaurant` | skydish-restaurant | 5002 |
-| `ca-delivery` | skydish-delivery | 5003 |
 | `ca-payment` | skydish-payment | 5004 |
 | `ca-order` | skydish-order | 5005 |
 
-En *Secrets* agregue referencias a Key Vault (`mongo-uri`, `jwt-secret` y, en `ca-payment`,
-los de Stripe, Twilio y Resend). En *Environment variables*: `PORT`, `MONGO_URI` →
-secreto `mongo-uri`, `JWT_SECRET` → secreto `jwt-secret`, `JWT_EXPIRES_IN=1d` y
-`CORS_ORIGIN` = URLs de los sitios web estáticos (paso 9) separadas por coma.
+En *Secrets* agregue referencias a Key Vault (`mongo-uri`, `jwt-secret`,
+`internal-api-key` y, en `ca-payment`, los de Stripe). En *Environment variables*:
+`PORT`, `MONGO_URI` → secreto `mongo-uri`, `JWT_SECRET` → secreto `jwt-secret`,
+`INTERNAL_API_KEY` → secreto `internal-api-key`, `JWT_EXPIRES_IN=1d` y
+`CORS_ORIGIN` = URL del sitio web estático (paso 9). Además:
+
+- `ca-order`: `RESTAURANT_URL=http://ca-restaurant` y `TZ=America/Guayaquil`.
+- `ca-payment`: `ORDER_URL=http://ca-order`, `STRIPE_SECRET_KEY` y `STRIPE_WEBHOOK_SECRET`.
+
+Para los datos de demostración cree un **Container App Job** (*Trigger* = Manual)
+`job-skydish-seed` con la imagen `skydish-seed`, el secreto `mongo-uri` como
+`MONGO_URI` y la identidad `id-skydish-apps`; ejecútelo una vez con **Run now**.
 
 Por último cree `ca-gateway` (imagen `skydish-gateway`, puerto **80**,
 *Ingress* = **Accepting traffic from anywhere**, escala 0 a 1). Su URL es la única pública.
 
 📸 Captura: lista de Container Apps mostrando que solo el gateway tiene URL pública.
 
-## 9. Frontends en Azure Storage (en `rg-skydish-app`)
+## 9. Web en Azure Storage (en `rg-skydish-app`)
 
 Static Web Apps no está disponible en las regiones permitidas por Azure for Students,
-así que cada frontend se publica como sitio web estático de una cuenta de Storage.
+así que la web (cliente, local y admin en una sola aplicación) se publica como sitio
+web estático de una cuenta de Storage.
 
-1. **Storage accounts → + Create** (dos veces): `stskydishweb<sufijo>` y `stskydishdrv<sufijo>`,
-   rendimiento **Standard**, redundancia **LRS**.
-2. En cada una: *Data management → Static website* → **Enabled**, *Index document* =
-   `index.html`, *Error document path* = `index.html`. Copie el *Primary endpoint* (URL del frontend).
+1. **Storage accounts → + Create**: `stskydishweb<sufijo>`, rendimiento **Standard**,
+   redundancia **LRS**.
+2. *Data management → Static website* → **Enabled**, *Index document* = `index.html`,
+   *Error document path* = `index.html`. Copie el *Primary endpoint* (URL de la web).
 3. *Data storage → Containers → $web → Shared access tokens*: permisos Read, Add, Create,
    Write, Delete y List, vencimiento en 6 meses → **Generate SAS token**. Guárdelo en GitHub
-   como `AZURE_STORAGE_SAS_WEB` / `AZURE_STORAGE_SAS_DRIVER`, y el nombre de cada cuenta como
-   variable `STORAGE_ACCOUNT_WEB` / `STORAGE_ACCOUNT_DRIVER`.
+   como secreto `AZURE_STORAGE_SAS_WEB` y el nombre de la cuenta como variable
+   `STORAGE_ACCOUNT_WEB`.
 
 Siga el paso 3 de [`infra/README.md`](../infra/README.md).
 

@@ -1,12 +1,12 @@
-# Despliegue de SkyDish en Azure for Students
+# Despliegue de SkyDish (Patio de comidas) en Azure for Students
 
 Scripts de Azure CLI que crean la arquitectura de la propuesta del Grupo 4:
 SaaS sobre PaaS, VNet `10.20.0.0/16` con `snet-aca` (/26) y `snet-data` (/27),
 NSG, tablas de ruteo, Container Apps con escala a cero, Cosmos DB (free tier),
-Key Vault, frontends como sitios web estáticos en Azure Storage y Azure Policy.
+Key Vault, la web como sitio estático en Azure Storage y Azure Policy.
 
 > **Nota:** Static Web Apps (de la propuesta) no está disponible en las regiones que
-> Azure for Students permite a esta suscripción, así que los frontends se publican en
+> Azure for Students permite a esta suscripción, así que la web se publica en
 > Azure Storage (sitio web estático, Standard LRS), que cuesta centavos al mes.
 
 **Costo esperado: 0 a 5 USD al mes.** Todo escala a cero cuando no se usa.
@@ -17,12 +17,12 @@ Si quiere ver la creación recurso por recurso en el portal, siga
 |---|---|---|
 | `01-grupos-y-politicas.sh` | 3 grupos de recursos, Azure Policy, roles RBAC opcionales | 0 |
 | `02-red.sh` | VNet, 2 subredes, 2 NSG, 2 tablas de ruteo | 0 |
-| `03-datos-y-secretos.sh` | Cosmos DB para MongoDB (free tier), Key Vault y secretos | 0 (Key Vault, centavos) |
-| `04-aplicaciones.sh` | Log Analytics, entorno ACA en la VNet, identidad, 2 cuentas de Storage (sitios web estáticos), 6 Container Apps | 0 dentro de la cuota gratuita |
+| `03-datos-y-secretos.sh` | Cosmos DB para MongoDB (free tier), Key Vault y secretos (`mongo-uri`, `jwt-secret`, `internal-api-key`, Stripe) | 0 (Key Vault, centavos) |
+| `04-aplicaciones.sh` | Log Analytics, entorno ACA en la VNet, identidad, 1 cuenta de Storage (sitio web estático), 5 Container Apps y el job de datos de demo | 0 dentro de la cuota gratuita |
 | `05-actualizar-imagenes.sh` | Nueva revisión con la última imagen | 0 |
 | `06-usuarios-y-grupos.sh` | Grupos de seguridad de Entra ID con roles RBAC (admins, devs, red, datos, lectura) | 0 |
-| `pruebas.sh` | Pruebas de extremo a extremo (APIs, Stripe, Socket.IO) y de red/seguridad | 0 |
-| `pausar.sh` / `reanudar.sh` | Detiene o inicia las 6 Container Apps | 0 |
+| `pruebas.sh` | Flujo completo del patio (admin/local/cliente, pedido de 2 locales, caja, cocina) y pruebas de red/seguridad | 0 |
+| `pausar.sh` / `reanudar.sh` | Detiene o inicia las 5 Container Apps | 0 |
 | `99-eliminar-todo.sh` | Borra todo | — |
 
 ## Paso 0. Antes de empezar
@@ -36,15 +36,15 @@ Si quiere ver la creación recurso por recurso en el portal, siga
 
 1. Actions → **Imágenes de contenedores (GHCR)** → *Run workflow*.
 2. Al terminar, en su perfil de GitHub → **Packages** aparecen `skydish-auth`,
-   `skydish-restaurant`, `skydish-order`, `skydish-payment`, `skydish-delivery` y
-   `skydish-gateway`. Entre a cada uno → *Package settings* → **Change visibility → Public**.
+   `skydish-restaurant`, `skydish-order`, `skydish-payment`, `skydish-gateway` y
+   `skydish-seed` (datos de demostración). Entre a cada uno → *Package settings* → **Change visibility → Public**.
    (Alternativa: dejarlos privados y llenar `GHCR_USER` y `GHCR_TOKEN` en `config.env`.)
 
 ## Paso 2. Crear la infraestructura (Azure Cloud Shell, Bash)
 
 ```bash
 git clone https://github.com/Michu117/Food-Delivery-Microservices.git
-cd Food-Delivery-Microservices && git checkout azure-deploy
+cd Food-Delivery-Microservices && git checkout patio-comidas
 cd infra
 nano config.env            # revise LOCATION y GHCR_OWNER
 chmod +x *.sh
@@ -56,10 +56,26 @@ STRIPE_SECRET_KEY=sk_test_xxx ./03-datos-y-secretos.sh
 ./04-aplicaciones.sh
 ```
 
-Al final, `04-aplicaciones.sh` imprime la URL del gateway, las URLs de los
-frontends y los tokens SAS para publicarlos.
+Al final, `04-aplicaciones.sh` imprime la URL del gateway, la URL de la web y
+el token SAS para publicarla. También lanza el job `job-skydish-seed`, que carga
+los datos de demostración (Cosmos DB solo acepta conexiones desde `snet-aca`, así
+que el seed no puede correr desde Cloud Shell):
 
-## Paso 3. Publicar los frontends (GitHub)
+| Usuario | Rol |
+|---|---|
+| `admin@skydish.com` | admin del patio |
+| `local@saborlojano.com`, `local@napoli.com`, `local@jugosdelvalle.com` | cocina de cada local |
+| `cliente@demo.com` | cliente |
+
+Contraseña: `SkyDish2026!` (o la que pase en `SEED_PASSWORD=... ./04-aplicaciones.sh`).
+Para volver a cargarlos: `az containerapp job start -g rg-skydish-app -n job-skydish-seed`.
+
+> **Si viene de la Unidad 1** (con repartidores): ejecute otra vez `03` y `04`.
+> El 03 agrega `internal-api-key` y borra los secretos de Twilio/Resend; el 04
+> borra `ca-delivery` y la cuenta de Storage de repartidores, y agrega a las apps
+> existentes las variables nuevas (`INTERNAL_API_KEY`, `RESTAURANT_URL`, `ORDER_URL`).
+
+## Paso 3. Publicar la web (GitHub)
 
 En **Settings → Secrets and variables → Actions**:
 
@@ -68,11 +84,9 @@ En **Settings → Secrets and variables → Actions**:
 | Variable | `GATEWAY_URL` | URL del gateway impresa por el paso 4 |
 | Variable | `STRIPE_PUBLISHABLE_KEY` | `pk_test_...` (opcional) |
 | Variable | `STORAGE_ACCOUNT_WEB` | nombre impreso por el paso 4 |
-| Variable | `STORAGE_ACCOUNT_DRIVER` | nombre impreso por el paso 4 |
 | Secreto | `AZURE_STORAGE_SAS_WEB` | token SAS impreso por el paso 4 |
-| Secreto | `AZURE_STORAGE_SAS_DRIVER` | token SAS impreso por el paso 4 |
 
-Luego Actions → **Frontends (Azure Storage)** → *Run workflow*.
+Luego Actions → **Frontend (Azure Storage)** → *Run workflow*.
 
 ## Paso 4. Stripe (opcional, modo prueba)
 
@@ -90,9 +104,10 @@ az keyvault secret set --vault-name "$KV" -n stripe-webhook-secret --value "whse
 
 ```bash
 GW=https://<gateway>
-curl $GW/health                 # ok
-curl $GW/restaurant/            # Restaurant Service Running...
-curl $GW/payment/               # Payment Service Running
+curl $GW/health                         # ok
+curl $GW/restaurant/api/locales         # los 3 locales del seed
+curl -X POST $GW/order/internal/x       # 404: las rutas internas no se publican
+./pruebas.sh                            # flujo completo + red y seguridad
 ```
 
 La primera petición a cada servicio tarda unos segundos porque arranca desde cero réplicas.
@@ -103,9 +118,13 @@ La primera petición a cada servicio tarda unos segundos porque arranca desde ce
 |---|---|---|
 | `/auth/...` | `ca-auth` | 5001 |
 | `/restaurant/...` | `ca-restaurant` | 5002 |
-| `/delivery/...` (incluye Socket.IO en `/delivery/socket.io`) | `ca-delivery` | 5003 |
 | `/payment/...` (incluye webhook de Stripe) | `ca-payment` | 5004 |
-| `/order/...` | `ca-order` | 5005 |
+| `/order/...` (incluye Socket.IO en `/order/socket.io`) | `ca-order` | 5005 |
+| `/<servicio>/internal/...` | — bloqueado (404) | — |
+
+Las llamadas entre servicios van por la red interna con la cabecera
+`x-internal-key` (secreto `internal-api-key`): order → `http://ca-restaurant`
+(precios) y payment → `http://ca-order` (total y marcar pagado).
 
 ## Problemas frecuentes
 
@@ -115,19 +134,22 @@ La primera petición a cada servicio tarda unos segundos porque arranca desde ce
 - **`RequestDisallowedByPolicy`.** La región elegida no está permitida por Azure for Students.
 - **Error de free tier en Cosmos DB.** Solo se permite una cuenta gratuita por suscripción.
 - **Una app no arranca (`ImagePullBackOff`).** El paquete de ghcr.io sigue privado.
-- **Las imágenes subidas por restaurantes desaparecen.** Se guardan en el disco del
-  contenedor, que se reinicia; en una fase posterior se moverían a Blob Storage.
+- **Las imágenes subidas por los locales desaparecen.** Se guardan en el disco del
+  contenedor, que se reinicia (las del seed vienen dentro de la imagen); en la
+  Unidad 2 se moverán a Blob Storage cambiando solo `guardarImagen()`.
+- **`pruebas.sh` falla en el login.** El job de seed no terminó o falló:
+  `az containerapp job execution list -g rg-skydish-app -n job-skydish-seed -o table`.
 - **Logs:** `az containerapp logs show -g rg-skydish-app -n ca-auth --follow`
 
 ## Pausar y reanudar
 
 ```bash
-./pausar.sh     # detiene las 6 Container Apps (la API deja de responder)
+./pausar.sh     # detiene las 5 Container Apps (la API deja de responder)
 ./reanudar.sh   # las vuelve a iniciar; datos y configuración se conservan
 ```
 
 También se puede hacer desde el portal: cada Container App → *Overview* → **Stop** / **Start**.
-Mientras está en pausa, Cosmos DB, Key Vault, la red y los frontends en Storage se mantienen
+Mientras está en pausa, Cosmos DB, Key Vault, la red y la web en Storage se mantienen
 (capas gratuitas o sin costo), así que reanudar tarda menos de un minuto.
 
 ## Dejar de gastar créditos

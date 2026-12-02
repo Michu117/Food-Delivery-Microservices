@@ -115,12 +115,19 @@ log "Guardando secretos en Key Vault"
 JWT_SECRET="${JWT_SECRET:-$(openssl rand -hex 32)}"
 retry set_secret mongo-uri "$MONGO_URI"
 set_secret jwt-secret "$JWT_SECRET"
+# Clave de las llamadas servicio → servicio (cabecera x-internal-key):
+# order → restaurant (precios) y payment → order (marcar pagado).
+INTERNAL_API_KEY="${INTERNAL_API_KEY:-$(openssl rand -hex 32)}"
+set_secret internal-api-key      "$INTERNAL_API_KEY"
 set_secret stripe-secret-key     "${STRIPE_SECRET_KEY:-no-configurado}"
 set_secret stripe-webhook-secret "${STRIPE_WEBHOOK_SECRET:-no-configurado}"
-set_secret twilio-account-sid    "${TWILIO_ACCOUNT_SID:-no-configurado}"
-set_secret twilio-auth-token     "${TWILIO_AUTH_TOKEN:-no-configurado}"
-set_secret twilio-phone-number   "${TWILIO_PHONE_NUMBER:-no-configurado}"
-set_secret resend-api-key        "${RESEND_API_KEY:-no-configurado}"
-ok "8 secretos guardados (los vacíos quedaron como 'no-configurado')"
+ok "5 secretos guardados (los de Stripe vacíos quedaron como 'no-configurado')"
+
+# Twilio y Resend ya no se usan: si quedaron de un despliegue anterior, se borran.
+for s in twilio-account-sid twilio-auth-token twilio-phone-number resend-api-key; do
+  if az keyvault secret show --vault-name "$KV" -n "$s" >/dev/null 2>&1; then
+    az keyvault secret delete --vault-name "$KV" -n "$s" -o none && ok "Secreto obsoleto $s eliminado"
+  fi
+done
 
 log "Listo. Siguiente paso: publicar las imágenes (GitHub Actions) y luego ./04-aplicaciones.sh"

@@ -18,3 +18,10 @@ for name in "${apps[@]}"; do
     --revision-suffix "r$(date +%s)" -o none
   ok "$name actualizado"
 done
+
+# Sin argumentos también se actualiza la imagen del job de datos de demostración.
+if [ $# -eq 0 ] && az containerapp job show -g "$RG_APP" -n "$JOB_SEED" >/dev/null 2>&1; then
+  az containerapp job update -g "$RG_APP" -n "$JOB_SEED" \
+    --image "ghcr.io/$GHCR_OWNER/skydish-seed:$IMAGE_TAG" -o none
+  ok "$JOB_SEED actualizado (lánzalo con: az containerapp job start -g $RG_APP -n $JOB_SEED)"
+fi

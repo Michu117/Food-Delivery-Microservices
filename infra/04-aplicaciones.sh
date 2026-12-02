@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 # Paso 4: Log Analytics, entorno de Container Apps en la VNet, identidad administrada,
-# 2 sitios web estáticos en Storage y las 6 Container Apps (5 microservicios + gateway).
+# el sitio web estático en Storage, las 5 Container Apps (4 microservicios + gateway)
+# y el job que carga los datos de demostración.
 #
 # Requisito: las imágenes ya deben existir en ghcr.io (workflow "Imágenes de contenedores").
+# Contraseña de los usuarios de demo (opcional):  SEED_PASSWORD=... ./04-aplicaciones.sh
 source "$(dirname "$0")/common.sh"
 
 SNET_ACA_ID="$(snet_id "$SNET_ACA")"
@@ -42,26 +44,32 @@ ok "$IDENTITY -> Key Vault Secrets User"
 warn "Esperando 60 s a que se propague el permiso..."
 sleep 60
 
-# ------------------------------------------- Frontends (Storage static website)
+# ------------------------------------------- Frontend (Storage static website)
 # Static Web Apps no está disponible en las regiones permitidas por Azure for Students,
-# así que cada frontend se publica como sitio web estático de una cuenta de Storage
+# así que la web se publica como sitio web estático de una cuenta de Storage
 # (Standard LRS: unos centavos al mes por pocos MB).
-log "Creando cuentas de Storage para los dos frontends"
-for st in "$ST_WEB" "$ST_DRIVER"; do
-  az storage account show -g "$RG_APP" -n "$st" >/dev/null 2>&1 || \
-    az storage account create -g "$RG_APP" -n "$st" -l "$LOCATION" \
-      --sku Standard_LRS --kind StorageV2 --min-tls-version TLS1_2 \
-      --allow-blob-public-access false --https-only true --tags "${TAGS[@]}" -o none
-  key="$(az storage account keys list -g "$RG_APP" -n "$st" --query "[0].value" -o tsv)"
-  # index.html también como página 404 para que funcionen las rutas de React
-  az storage blob service-properties update --account-name "$st" --account-key "$key" \
-    --static-website --index-document index.html --404-document index.html -o none
-  ok "$st (sitio web estático habilitado)"
-done
-web_url() { az storage account show -g "$RG_APP" -n "$1" --query primaryEndpoints.web -o tsv | sed 's#/$##'; }
-WEB_URL="$(web_url "$ST_WEB")"
-DRIVER_URL="$(web_url "$ST_DRIVER")"
-CORS_ORIGIN="$WEB_URL,$DRIVER_URL,http://localhost:3000"
+log "Creando la cuenta de Storage del frontend"
+az storage account show -g "$RG_APP" -n "$ST_WEB" >/dev/null 2>&1 || \
+  az storage account create -g "$RG_APP" -n "$ST_WEB" -l "$LOCATION" \
+    --sku Standard_LRS --kind StorageV2 --min-tls-version TLS1_2 \
+    --allow-blob-public-access false --https-only true --tags "${TAGS[@]}" -o none
+WEB_KEY="$(az storage account keys list -g "$RG_APP" -n "$ST_WEB" --query "[0].value" -o tsv)"
+# index.html también como página 404 para que funcionen las rutas de React
+az storage blob service-properties update --account-name "$ST_WEB" --account-key "$WEB_KEY" \
+  --static-website --index-document index.html --404-document index.html -o none
+ok "$ST_WEB (sitio web estático habilitado)"
+WEB_URL="$(az storage account show -g "$RG_APP" -n "$ST_WEB" --query primaryEndpoints.web -o tsv | sed 's#/$##')"
+CORS_ORIGIN="$WEB_URL,http://localhost:3000"
+
+# ------------------------------------- Limpieza del despliegue anterior (delivery)
+# La Unidad 1 tenía repartidores: su Container App y su sitio web ya no se usan.
+if az containerapp show -g "$RG_APP" -n ca-delivery >/dev/null 2>&1; then
+  az containerapp delete -g "$RG_APP" -n ca-delivery --yes -o none && ok "ca-delivery eliminada"
+fi
+OLD_DRIVER="st${PREFIX}drv$SUFFIX"
+if az storage account show -g "$RG_APP" -n "$OLD_DRIVER" >/dev/null 2>&1; then
+  az storage account delete -g "$RG_APP" -n "$OLD_DRIVER" --yes -o none && ok "$OLD_DRIVER (web de repartidores) eliminada"
+fi
 
 # ------------------------------------------------------- Container Apps
 REGISTRY_ARGS=()
@@ -77,21 +85,42 @@ deploy_app() { # nombre imagen puerto ingreso
   local secrets=() envs=()
 
   if [ "$image" != "gateway" ]; then
-    secrets=("$(kvref mongo-uri)" "$(kvref jwt-secret)")
+    secrets=("$(kvref mongo-uri)" "$(kvref jwt-secret)" "$(kvref internal-api-key)")
     envs=("PORT=$port" "MONGO_URI=secretref:mongo-uri" "JWT_SECRET=secretref:jwt-secret"
+          "INTERNAL_API_KEY=secretref:internal-api-key"
           "JWT_EXPIRES_IN=1d" "CORS_ORIGIN=$CORS_ORIGIN")
   fi
-  if [ "$image" = "payment" ]; then
-    for s in stripe-secret-key stripe-webhook-secret twilio-account-sid twilio-auth-token twilio-phone-number resend-api-key; do
-      secrets+=("$(kvref "$s")")
-    done
-    envs+=("STRIPE_SECRET_KEY=secretref:stripe-secret-key" "STRIPE_WEBHOOK_SECRET=secretref:stripe-webhook-secret"
-           "TWILIO_ACCOUNT_SID=secretref:twilio-account-sid" "TWILIO_AUTH_TOKEN=secretref:twilio-auth-token"
-           "TWILIO_PHONE_NUMBER=secretref:twilio-phone-number" "RESEND_API_KEY=secretref:resend-api-key")
-  fi
+  case "$image" in
+    order)
+      # order → restaurant (precios reales). "Hoy" (turno del día) en hora de Ecuador.
+      envs+=("RESTAURANT_URL=http://ca-restaurant" "TZ=America/Guayaquil") ;;
+    payment)
+      # payment → order (total real y marcar pagado).
+      secrets+=("$(kvref stripe-secret-key)" "$(kvref stripe-webhook-secret)")
+      envs+=("ORDER_URL=http://ca-order"
+             "STRIPE_SECRET_KEY=secretref:stripe-secret-key" "STRIPE_WEBHOOK_SECRET=secretref:stripe-webhook-secret") ;;
+  esac
 
   if az containerapp show -g "$RG_APP" -n "$name" >/dev/null 2>&1; then
-    az containerapp update -g "$RG_APP" -n "$name" --image "$img" --revision-suffix "r$(date +%s)" -o none
+    # Una app existente recibe también los secretos y variables nuevos.
+    if [ ${#secrets[@]} -gt 0 ]; then
+      az containerapp secret set -g "$RG_APP" -n "$name" --secrets "${secrets[@]}" -o none
+    fi
+    local update=(--image "$img" --revision-suffix "r$(date +%s)")
+    [ ${#envs[@]} -gt 0 ] && update+=(--set-env-vars "${envs[@]}")
+    # Variables de Twilio/Resend de la Unidad 1: se quitan solo si siguen ahí.
+    local viejas
+    viejas="$(az containerapp show -g "$RG_APP" -n "$name" -o tsv \
+      --query "properties.template.containers[0].env[?contains(['TWILIO_ACCOUNT_SID','TWILIO_AUTH_TOKEN','TWILIO_PHONE_NUMBER','RESEND_API_KEY'], name)].name")"
+    if [ -n "$viejas" ]; then
+      # shellcheck disable=SC2086
+      update+=(--remove-env-vars $viejas)
+    fi
+    az containerapp update -g "$RG_APP" -n "$name" "${update[@]}" -o none
+    if [ -n "$viejas" ]; then
+      az containerapp secret remove -g "$RG_APP" -n "$name" -o none \
+        --secret-names twilio-account-sid twilio-auth-token twilio-phone-number resend-api-key 2>/dev/null || true
+    fi
     ok "$name actualizado"
     return
   fi
@@ -121,39 +150,55 @@ log "Desplegando el API Gateway con ingreso externo"
 deploy_app ca-gateway gateway 80 external
 GATEWAY_URL="https://$(az containerapp show -g "$RG_APP" -n ca-gateway --query properties.configuration.ingress.fqdn -o tsv)"
 
+# ------------------------------------------------ Datos de demostración
+# Cosmos DB solo acepta conexiones desde snet-aca, así que el seed corre como un
+# job de Container Apps dentro del mismo entorno (no desde Cloud Shell). Es
+# idempotente: se puede volver a lanzar con
+#   az containerapp job start -g rg-skydish-app -n job-skydish-seed
+log "Creando el job que carga los datos de demostración"
+SEED_IMG="ghcr.io/$GHCR_OWNER/skydish-seed:$IMAGE_TAG"
+if az containerapp job show -g "$RG_APP" -n "$JOB_SEED" >/dev/null 2>&1; then
+  az containerapp job update -g "$RG_APP" -n "$JOB_SEED" --image "$SEED_IMG" -o none
+else
+  az containerapp job create -g "$RG_APP" -n "$JOB_SEED" --environment "$CAE" \
+    --trigger-type Manual --replica-timeout 600 --replica-retry-limit 1 --parallelism 1 \
+    --image "$SEED_IMG" "${REGISTRY_ARGS[@]}" \
+    --cpu 0.25 --memory 0.5Gi \
+    --mi-user-assigned "$ID_RES" \
+    --secrets "$(kvref mongo-uri)" \
+    --env-vars "MONGO_URI=secretref:mongo-uri" "SEED_PASSWORD=${SEED_PASSWORD:-SkyDish2026!}" \
+    --tags "${TAGS[@]}" -o none
+fi
+az containerapp job start -g "$RG_APP" -n "$JOB_SEED" -o none
+ok "$JOB_SEED lanzado (admin, 3 locales con su usuario, 15 platos y 1 cliente)"
+
 # SAS de escritura para que GitHub Actions suba los archivos (válido 6 meses)
 EXPIRY="$(date -u -d '+180 days' '+%Y-%m-%dT%H:%MZ')"
-sas() {
-  local key
-  key="$(az storage account keys list -g "$RG_APP" -n "$1" --query "[0].value" -o tsv)"
-  az storage container generate-sas --account-name "$1" --account-key "$key" -n '$web' \
-    --permissions acdlrw --expiry "$EXPIRY" --https-only -o tsv
-}
-WEB_SAS="$(sas "$ST_WEB")"
-DRIVER_SAS="$(sas "$ST_DRIVER")"
+WEB_SAS="$(az storage container generate-sas --account-name "$ST_WEB" --account-key "$WEB_KEY" -n '$web' \
+  --permissions acdlrw --expiry "$EXPIRY" --https-only -o tsv)"
 
 cat <<EOF
 
 =====================================================================
  Infraestructura lista
 =====================================================================
- API Gateway:        $GATEWAY_URL   (prueba: $GATEWAY_URL/health)
- Frontend clientes:  $WEB_URL
- Frontend repartid.: $DRIVER_URL
+ API Gateway:  $GATEWAY_URL   (prueba: $GATEWAY_URL/health)
+ Web:          $WEB_URL
 
  Configure en GitHub (Settings > Secrets and variables > Actions):
    Variable GATEWAY_URL            = $GATEWAY_URL
    Variable STORAGE_ACCOUNT_WEB    = $ST_WEB
-   Variable STORAGE_ACCOUNT_DRIVER = $ST_DRIVER
    Variable STRIPE_PUBLISHABLE_KEY = pk_test_... (opcional)
-   Secreto  AZURE_STORAGE_SAS_WEB    = (ver abajo)
-   Secreto  AZURE_STORAGE_SAS_DRIVER = (ver abajo)
- Luego ejecute el workflow "Frontends (Azure Storage)".
+   Secreto  AZURE_STORAGE_SAS_WEB  = (ver abajo)
+ Luego ejecute el workflow "Frontend (Azure Storage)".
+ Si existen, borre STORAGE_ACCOUNT_DRIVER y AZURE_STORAGE_SAS_DRIVER (ya no se usan).
+
+ Usuarios de demo (contraseña: SEED_PASSWORD, por defecto SkyDish2026!):
+   admin@skydish.com · local@napoli.com · cliente@demo.com
 
  Webhook de Stripe (modo prueba): $GATEWAY_URL/payment/api/payment/webhook
 
- Tokens SAS (vencen el $EXPIRY; no los comparta):
-   AZURE_STORAGE_SAS_WEB    = $WEB_SAS
-   AZURE_STORAGE_SAS_DRIVER = $DRIVER_SAS
+ Token SAS (vence el $EXPIRY; no lo comparta):
+   AZURE_STORAGE_SAS_WEB = $WEB_SAS
 =====================================================================
 EOF

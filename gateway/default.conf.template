@@ -33,8 +33,17 @@ server {
         return 200 "ok\n";
     }
 
+    # Las rutas servicio → servicio (/internal/...) nunca se publican: solo se
+    # usan dentro de la red (order → restaurant, payment → order). Las
+    # ubicaciones con expresión regular tienen prioridad sobre las de prefijo.
+    location ~ ^/[^/]+/internal(/|$) {
+        default_type text/plain;
+        return 404 "Not Found\n";
+    }
+
     location /auth/       { proxy_pass http://${AUTH_HOST}/; }
     location /restaurant/ { proxy_pass http://${RESTAURANT_HOST}/; }
+    # Incluye Socket.IO: /order/socket.io/
     location /order/      { proxy_pass http://${ORDER_HOST}/; }
     # Incluye el webhook de Stripe: /payment/api/payment/webhook
     location /payment/    { proxy_pass http://${PAYMENT_HOST}/; }

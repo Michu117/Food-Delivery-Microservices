@@ -44,15 +44,16 @@ KV="kv-$PREFIX-$SUFFIX"
 LOG="log-$PREFIX"
 CAE="cae-$PREFIX"
 IDENTITY="id-$PREFIX-apps"
-# Frontends: sitios web estáticos en Storage (Static Web Apps no está en las regiones permitidas)
+# Frontend (una sola web: cliente / local / admin): sitio web estático en Storage
+# (Static Web Apps no está en las regiones permitidas)
 ST_WEB="st${PREFIX}web$SUFFIX"
-ST_DRIVER="st${PREFIX}drv$SUFFIX"
+# Job de Container Apps que carga los datos de demostración (locales, platos, usuarios)
+JOB_SEED="job-$PREFIX-seed"
 
 # Microservicios: nombre|imagen|puerto
 SERVICES=(
   "ca-auth|auth|5001"
   "ca-restaurant|restaurant|5002"
-  "ca-delivery|delivery|5003"
   "ca-payment|payment|5004"
   "ca-order|order|5005"
 )

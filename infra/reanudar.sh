@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Reanuda SkyDish: vuelve a iniciar las 6 Container Apps detenidas con ./pausar.sh.
+# Reanuda SkyDish: vuelve a iniciar las 5 Container Apps detenidas con ./pausar.sh.
 # Los datos de Cosmos DB y los secretos de Key Vault se mantienen intactos.
 source "$(dirname "$0")/common.sh"
 

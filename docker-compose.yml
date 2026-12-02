@@ -96,7 +96,13 @@ services:
       ORDER_HOST: order:5005
       PAYMENT_HOST: payment:5004
     ports: ["8080:80"]
-    depends_on: [auth, restaurant, order, payment]
+    # Nginx resuelve los nombres al arrancar: si Compose recrea un backend
+    # (nueva IP), `restart: true` reinicia también el gateway y evita el 502.
+    depends_on:
+      auth: { condition: service_started, restart: true }
+      restaurant: { condition: service_started, restart: true }
+      order: { condition: service_started, restart: true }
+      payment: { condition: service_started, restart: true }
 
   # Frontend compilado (CRA) servido con Nginx.
   web:
