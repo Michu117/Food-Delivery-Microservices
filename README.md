@@ -1,266 +1,149 @@
-# SkyDish – Food Delivery Microservices
+# SkyDish — Patio de comidas
 
-A cloud‐native, microservices‐based food ordering & delivery platform.  
-Supports four roles: Customer, Restaurant Admin, Delivery Personnel, Super Admin.
+Sistema de pedidos para un **patio de comidas** con varios locales, construido con
+microservicios Node.js y desplegable en **Azure for Students**. Proyecto de la
+asignatura Computación en la Nube (UNL), Unidad 2.
 
----
+Un cliente arma un solo carrito con platos de **varios locales**, paga una vez
+(tarjeta con Stripe o en caja) y recibe un **número de turno**. El pedido se divide
+en **subpedidos**, uno por local: cada cocina ve y prepara solo lo suyo, y el
+cliente sigue el avance en tiempo real hasta que su comida está **lista para
+retirar**. No hay entregas a domicilio.
 
-## Table of Contents
+## Roles
 
-1. [Overview](#overview)  
-2. [Tech Stack](#tech-stack)  
-3. [Prerequisites](#prerequisites)  
-4. [Repository Layout](#repository-layout)  
-5. [Environment Variables](#environment-variables)  
-6. [Running Locally with Docker Compose](#running-locally-with-docker-compose)  
-7. [Running on Kubernetes](#running-on-kubernetes)  
-8. [Microservices & Endpoints](#microservices--endpoints)  
-9. [Frontend Setup](#frontend-setup)  
-10. [Testing & Linting](#testing--linting)  
-11. [Troubleshooting Tips](#troubleshooting-tips)  
-12. [Demo & Submission](#demo--submission)  
+| Rol | Puede |
+|---|---|
+| `cliente` | Ver locales y menús, armar el carrito, pagar, ver sus pedidos y su estado en tiempo real, cancelar un pedido sin pagar. |
+| `local` | Cocina de un local (`restauranteId`): editar su menú y disponibilidad, abrir/cerrar el local, ver y avanzar **sus** subpedidos. |
+| `admin` | Administrar locales y sus usuarios, ver los pedidos del día y el total vendido, cobrar en caja, cancelar pedidos sin pagar. |
 
----
+Un solo JWT, emitido por `auth`, con `{ id, nombre, email, rol, restauranteId? }`,
+validado en todos los servicios con el middleware común `verificarToken`.
 
-## 1. Overview
+## Flujo
 
-- **Customers** can browse restaurants, add to cart, place orders, and track deliveries.  
-- **Restaurant Admins** manage their menus, view and update orders.  
-- **Delivery Personnel** accept assignments, update statuses, and share real‐time location.  
-- **Super Admin** oversees all users and restaurants.
+1. El cliente elige platos de uno o varios locales y confirma el pedido.
+2. `order` pide a `restaurant` los **precios reales** (nunca se usan los del navegador),
+   agrupa por local, calcula subtotales y total, y asigna el turno del día (`#001`, `#002`…).
+3. Pago:
+   - **Tarjeta:** `payment` cobra el total real con Stripe; el webhook confirma el pago.
+   - **Caja:** el admin marca el pedido como pagado.
+4. Los subpedidos pasan a **recibido** y aparecen en la cocina de cada local, que los
+   avanza: *recibido → preparando → listo → entregado*.
+5. El cliente ve cada cambio al instante (Socket.IO) y el aviso
+   «Listo para retirar en …». Cuando todo está entregado, el pedido queda **completado**.
 
-Microservices:
-1. **Auth Service** (Port 4000)  
-2. **Restaurant Service** (Port 5002)  
-3. **Order Service** (Port 5005)  
-4. **Delivery Service** (Port 5003)  
-5. **Payment Service** (Port 5004)  
-6. **Frontend** (Port 3000)
+Diagramas de estados del pedido y del subpedido: [`docs/flujo.md`](docs/flujo.md).
 
----
-
-## 2. Tech Stack
-
-- **Frontend**: React, React Router, Axios, Tailwind/CSS  
-- **Backend**: Node.js, Express.js  
-- **Database**: MongoDB Atlas (Mongoose)  
-- **Auth**: JWT & bcrypt  
-- **Realtime**: Socket.IO  
-- **Payments**: Stripe  
-- **Notifications**: Twilio (SMS), Resend (Email)  
-- **Containerization**: Docker Compose  
-- **Orchestration**: Kubernetes (YAML manifests)  
-- **API Docs**: Swagger (Payment Service)  
-
----
-
-## 3. Prerequisites
-
-- Node.js v14+ & npm  
-- Docker & docker-compose  
-- Kubernetes & kubectl (for local cluster)  
-- MongoDB URI (Atlas or self‐hosted)  
-- API keys for:
-  - JWT_SECRET  
-  - STRIPE_SECRET_KEY & STRIPE_WEBHOOK_SECRET  
-  - TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, TWILIO_PHONE_NUMBER  
-  - RESEND_API_KEY  
-
----
-
-## 4. Repository Layout
+## Arquitectura
 
 ```
-/  
-├── backend/  
-│   ├── auth-service/  
-│   ├── restaurant-service/  
-│   ├── order-service/  
-│   ├── delivery-service/  
-│   └── payment-service/  
-├── frontend/  
-│   └── src/  
-├── k8s/               # Kubernetes manifests (secrets, deployments, services)  
-├── docker-compose.yml  
-├── readme.txt          # ← this file  
-├── submission.txt      # GitHub & demo links  
-└── members.txt         # Team member details  
+Navegador ──> web (React)                   una sola web: cliente / local / admin
+Navegador ──> gateway (Nginx) ──> auth        :5001  usuarios y roles (JWT)
+                              ──> restaurant  :5002  locales, menús e imágenes
+                              ──> order       :5005  pedidos, subpedidos, turnos, Socket.IO
+                              ──> payment     :5004  Stripe + webhook
+Red interna (x-internal-key):  order → restaurant (precios) · payment → order (total, pagado)
 ```
 
----
+| Prefijo del gateway | Servicio |
+|---|---|
+| `/auth/` | auth-service |
+| `/restaurant/` | restaurant-service (incluye `/restaurant/uploads/` con las imágenes) |
+| `/order/` | order-service (incluye Socket.IO en `/order/socket.io/`) |
+| `/payment/` | payment-service (incluye el webhook `/payment/api/payment/webhook`) |
+| `/<servicio>/internal/…` | **bloqueado (404)**: solo se usa dentro de la red |
 
-## 5. Environment Variables
-
-Create a `.env` file in the **project root** with:
-
-```dotenv
-# MongoDB (shared)
-MONGO_URI=<your_mongo_uri>
-
-# Auth Service (4000)
-AUTH_PORT=4000
-JWT_SECRET=<your_jwt_secret>
-JWT_EXPIRES_IN=7d
-
-# Restaurant Service (5002)
-REST_PORT=5002
-
-# Order Service (5005)
-ORDER_PORT=5005
-
-# Delivery Service (5003)
-DELIVERY_PORT=5003
-
-# Payment Service (5004)
-PAY_PORT=5004
-STRIPE_SECRET_KEY=<sk_test_...>
-STRIPE_WEBHOOK_SECRET=<whsec_...>
-TWILIO_ACCOUNT_SID=<AC...>
-TWILIO_AUTH_TOKEN=<...>
-TWILIO_PHONE_NUMBER=<+...>
-RESEND_API_KEY=<re_...>
+```
+backend/
+  common/              verificarToken (JWT y roles) y verificarInterno (x-internal-key)
+  auth-service/        Usuario { nombre, email, passwordHash, rol, restauranteId? }
+  restaurant-service/  Local, Plato, validador interno de precios, guardarImagen()
+  order-service/       Pedido con subpedidos, turnos, Socket.IO
+  payment-service/     Pago, Evento (idempotencia del webhook)
+frontend/              React (CRA)
+gateway/               Nginx: único punto de entrada
+scripts/seed.js        datos de demostración
+infra/                 scripts de Azure CLI
 ```
 
-And in `frontend/.env`:
+## Levantar en local (Docker Compose)
 
-```dotenv
-REACT_APP_BACKEND_URL=http://localhost:4000
-REACT_APP_STRIPE_PUBLISHABLE_KEY=<pk_test_...>
-```
-
----
-
-## 6. Running Locally with Docker Compose
-
-From repo root:
+Requisitos: Docker con Compose v2.
 
 ```bash
-docker-compose up --build
+cp .env.example .env          # opcional: todo tiene valores por defecto
+docker compose up -d --build
 ```
 
-- MongoDB container → `mongodb://mongo:27017`
-- Services available on ports 4000, 5002, 5003, 5004, 5005
-- Frontend → `http://localhost:3000`
+| URL | Qué es |
+|---|---|
+| http://localhost:3000 | la web |
+| http://localhost:8080 | el gateway (`/health` → `ok`) |
 
----
+El servicio `seed` carga los datos de demostración al arrancar (se puede repetir:
+`docker compose run --rm seed`).
 
-## 7. Running on Kubernetes
+### Usuarios de demostración
 
-Ensure your local cluster is running (e.g., Docker Desktop).
+Contraseña de todos: **`SkyDish2026!`**
 
-Apply secrets & manifests:
+| Usuario | Rol |
+|---|---|
+| `admin@skydish.com` | admin del patio |
+| `local@saborlojano.com` | cocina de *Sabor Lojano* |
+| `local@napoli.com` | cocina de *Pizzería Napoli* |
+| `local@jugosdelvalle.com` | cocina de *Jugos del Valle* |
+| `cliente@demo.com` | cliente |
+
+Para ver el tiempo real, abre el cliente y la cocina en dos navegadores (o una
+ventana privada).
+
+### Pagos con tarjeta (opcional)
+
+Sin claves de Stripe funciona todo salvo el pago con tarjeta (el pago en caja no
+las necesita). Para probarlo, en `.env`:
 
 ```bash
-kubectl apply -f k8s/secrets.yaml
-kubectl apply -f k8s/deployment.yaml
-kubectl apply -f k8s/service.yaml
+STRIPE_SECRET_KEY=sk_test_...
+STRIPE_PUBLISHABLE_KEY=pk_test_...     # de la MISMA cuenta que la secreta
+STRIPE_WEBHOOK_SECRET=whsec_...        # el que imprime stripe listen
 ```
-
-Verify pods/services:
 
 ```bash
-kubectl get pods
-kubectl get svc
+stripe listen --forward-to localhost:8080/payment/api/payment/webhook
+docker compose up -d --build payment web
 ```
 
----
+Tarjeta de prueba: `4242 4242 4242 4242`, cualquier fecha futura y CVC. Más detalles en
+[`backend/payment-service/webhook-guide.md`](backend/payment-service/webhook-guide.md).
 
-## 8. Microservices & Endpoints
-
-### 8.1 Auth Service (http://localhost:4000)
-- **POST** `/api/auth/register/customer`
-- **POST** `/api/auth/login`
-- **GET** `/api/auth/customer/me` (JWT protect)
-- **PATCH** `/api/auth/customer/me`
-
-### 8.2 Restaurant Service (:5002)
-- **POST** `/api/restaurant/register`
-- **POST** `/api/restaurant/login`
-- **GET** `/api/restaurant/profile`
-- **PUT** `/api/restaurant/update`
-
-#### Food Items:
-- **POST** `/api/food-items/create`
-- **GET** `/api/food-items/all`
-- **PUT** `/api/food-items/:id`
-- **DELETE** `/api/food-items/:id`
-
-### 8.3 Order Service (:5005)
-- **POST** `/api/orders`
-- **GET** `/api/orders`
-- **GET** `/api/orders/:id`
-- **PATCH** `/api/orders/:id`
-- **DELETE** `/api/orders/:id`
-- **WebSocket event**: `orderStatusUpdate`
-
-### 8.4 Delivery Service (:5003)
-- **POST** `/api/delivery/create`
-- **GET** `/api/delivery`
-- **GET** `/api/delivery/:id`
-- **PUT** `/api/delivery/:id/status`
-- **WebSocket event**: `location-update`
-
-### 8.5 Payment Service (:5004)
-- **POST** `/api/payment/process`
-- **GET** `/api/payment/status/:orderId`
-- **POST** `/api/payment/webhook` (Stripe webhook)
-- **Swagger UI**: `http://localhost:5004/api-docs`
-
----
-
-## 9. Frontend Setup
+## Pruebas
 
 ```bash
-cd frontend
-npm install
-npm start
+cd backend/order-service && npm ci && npm test     # igual en common, auth, restaurant y payment
 ```
 
-Visit `http://localhost:3000`.
+En GitHub Actions, [`ci.yml`](.github/workflows/ci.yml) corre las pruebas de cada
+servicio, compila el frontend y valida `docker-compose.yml` en cada push y pull request.
 
-Login/Register pages under `/auth/login` and `/auth/register`.
+## Desplegar en Azure
 
----
+La misma arquitectura de red de la Unidad 1 (VNet con `snet-aca` y `snet-data`, NSG,
+rutas, Container Apps con escala a cero, Cosmos DB free tier, Key Vault, Azure Policy)
+con un solo gateway público. Paso a paso en [`infra/README.md`](infra/README.md)
+(scripts de Azure CLI) o [`docs/guia-portal.md`](docs/guia-portal.md) (portal).
 
-## 10. Testing & Linting
+1. GitHub Actions publica las imágenes en ghcr.io (`build-images.yml`).
+2. En Cloud Shell: `infra/01` a `infra/04` crean la infraestructura, las apps y cargan
+   los datos de demostración con un job de Container Apps.
+3. GitHub Actions publica la web en Azure Storage (`deploy-frontends.yml`).
+4. `infra/pruebas.sh` recorre el flujo completo y revisa la red y la seguridad.
 
-### Backend (in each `backend/*` folder):
+## Origen
 
-```bash
-npm test
-npm run lint
-```
-
-### Frontend:
-
-```bash
-cd frontend
-npm test
-```
-
----
-
-## 11. Troubleshooting Tips
-
-- **CORS errors**: Ensure each service uses:
-
-```javascript
-app.use(cors({ origin: "http://localhost:3000" }));
-```
-
-- **MongoDB connectivity**: Whitelist `0.0.0.0/0` in Atlas for development.
-
-- **Stripe webhooks (local)**:
-
-```bash
-stripe listen --forward-to localhost:5004/api/payment/webhook
-```
-
----
-
-## 12. Demo & Submission
-
-- **GitHub Repo**: [https://github.com/R-Tharanka/Food-Delivery-Microservices.git](https://github.com/R-Tharanka/Food-Delivery-Microservices.git)
-- **Demo Video**: [https://youtu.be/0Y53-xwQHyc](https://youtu.be/0Y53-xwQHyc)
-- **Members**: See [members.md](./members.md)
-
+Basado en el proyecto *SkyDish – Food Delivery Microservices* (créditos del equipo
+original en [`members.md`](members.md) y [`submission.txt`](submission.txt)),
+reorganizado como patio de comidas: sin repartidores, con todos los módulos
+conectados en un solo flujo.
