@@ -28,7 +28,8 @@ function exigirDueñoLocal(req, res, localId) {
 router.get(
   '/',
   asyncHandler(async (req, res) => {
-    const locales = await Local.find().sort({ nombre: 1 });
+    // Cosmos DB (API de MongoDB) solo ordena por campos con índice; se ordena en memoria.
+    const locales = (await Local.find()).sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));
     res.status(200).json(locales);
   })
 );
@@ -43,7 +44,9 @@ router.get(
     const local = await Local.findById(req.params.id);
     if (!local) return res.status(404).json({ message: 'Local no encontrado.' });
 
-    const platos = await Plato.find({ local: local._id }).sort({ categoria: 1, nombre: 1 });
+    const platos = (await Plato.find({ local: local._id })).sort(
+      (a, b) => a.categoria.localeCompare(b.categoria, 'es') || a.nombre.localeCompare(b.nombre, 'es')
+    );
     res.status(200).json(platos);
   })
 );

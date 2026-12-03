@@ -24,12 +24,15 @@ const hoy = () => {
 
 // ------------------------------------------------------------- consultas
 
+const masRecientes = (a, b) => new Date(b.creadoEn) - new Date(a.creadoEn);
+
 // Pedidos del cliente que hace la petición.
 router.get(
   '/mios',
   verificarToken(['cliente']),
   asyncHandler(async (req, res) => {
-    const pedidos = await Pedido.find({ clienteId: String(req.user.id) }).sort({ creadoEn: -1 });
+    // Cosmos DB (API de MongoDB) solo ordena por campos con índice; se ordena en memoria.
+    const pedidos = (await Pedido.find({ clienteId: String(req.user.id) })).sort(masRecientes);
     res.status(200).json(pedidos);
   })
 );
@@ -53,7 +56,7 @@ router.get(
       filtro.creadoEn = { $gte: inicio, $lte: fin };
     }
 
-    const pedidos = await Pedido.find(filtro).sort({ creadoEn: -1 });
+    const pedidos = (await Pedido.find(filtro)).sort(masRecientes);
     res.status(200).json(pedidos);
   })
 );

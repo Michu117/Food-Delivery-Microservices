@@ -53,7 +53,7 @@ done
 c=$(curl -s -m 30 -o /dev/null -w "%{http_code}" "$WEB_URL")
 check "Web (Storage)" "$(si [ "$c" = 200 ])" "HTTP $c"
 c=$(curl -s -m 30 -o /dev/null -w "%{http_code}" "${WEB_URL%/}/pedidos")
-check "Rutas de React (SPA)" "$(si [ "$c" = 200 ] || [ "$c" = 404 ])" "HTTP $c (index.html como respaldo)"
+check "Rutas de React (SPA)" "$(si [ "$c" = 200 -o "$c" = 404 ])" "HTTP $c (index.html como respaldo)"
 
 # ------------------------------------------------------------ 2. Datos de demo y login
 log "2. Datos de demostración y login de los 3 roles (un solo JWT)"
@@ -164,7 +164,7 @@ for ruta in /restaurant/internal/platos/validar /order/internal/pedidos/x/pagado
 done
 INTERNAL_FQDN="$(az containerapp show -g "$RG_APP" -n ca-auth --query properties.configuration.ingress.fqdn -o tsv)"
 c=$(curl -s -m 15 -o /dev/null -w "%{http_code}" "https://$INTERNAL_FQDN/health")
-check "auth NO es accesible desde Internet" "$(si [ "$c" = 000 ] || [ "$c" = 403 ] || [ "$c" = 404 ])" "HTTP $c ($INTERNAL_FQDN)"
+check "auth NO es accesible desde Internet" "$(si [ "$c" = 000 -o "$c" = 403 -o "$c" = 404 ])" "HTTP $c ($INTERNAL_FQDN)"
 ext=$(az containerapp list -g "$RG_APP" --query "[?properties.configuration.ingress.external].name" -o tsv | tr '\n' ' ')
 check "Solo ca-gateway tiene ingreso externo" "$(si [ "$(echo $ext)" = "ca-gateway" ])" "externas: $ext"
 vnetf=$(az cosmosdb show -g "$RG_DATA" -n "$COSMOS" --query "isVirtualNetworkFilterEnabled" -o tsv)

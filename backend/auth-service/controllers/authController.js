@@ -120,7 +120,8 @@ exports.listarUsuarios = async (req, res, next) => {
       filtro.rol = req.query.rol;
     }
 
-    const usuarios = await Usuario.find(filtro).sort({ nombre: 1 });
+    // Cosmos DB (API de MongoDB) solo ordena por campos con índice; se ordena en memoria.
+    const usuarios = (await Usuario.find(filtro)).sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));
     res.json(usuarios.map(usuarioPublico));
   } catch (err) {
     next(err);
