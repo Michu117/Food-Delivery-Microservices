@@ -51,10 +51,6 @@ function Formulario({ pedido, onExito }) {
       >
         {enviando ? 'Procesando…' : `Pagar ${dinero(pedido.total)}`}
       </button>
-      <p className="text-muted small mt-2">
-        Modo de prueba: usa la tarjeta <code>4242 4242 4242 4242</code>, cualquier fecha futura y
-        cualquier CVC.
-      </p>
     </form>
   );
 }

@@ -8,16 +8,15 @@ function PrivacyPolicy() {
     <div className="privacy-container">
       <h1>Política de privacidad</h1>
       <p>
-        Este es un proyecto académico: los datos se usan solo para demostrar el funcionamiento
-        del sistema y no se comparten con terceros.
+        Usamos tus datos solo para gestionar tus pedidos y no los compartimos con terceros.
       </p>
       <p>
         Se guarda tu nombre, tu correo y el historial de tus pedidos para poder mostrarte su
         estado. Las contraseñas se almacenan cifradas y nunca en texto plano.
       </p>
       <p>
-        Los pagos se procesan con Stripe en <strong>modo de prueba</strong>: no se cobra nada de
-        verdad y los datos de tarjeta no llegan a nuestros servidores.
+        Los pagos con tarjeta se procesan con Stripe: los datos de tu tarjeta no llegan a
+        nuestros servidores.
       </p>
       <p>
         Para eliminar tus datos escribe a través de la página de{" "}

@@ -71,8 +71,7 @@ export default function Inicio() {
             recibirá su propio subpedido.
           </li>
           <li>
-            <strong>2. Paga.</strong> Con tarjeta (Stripe) o en caja desde el panel del
-            administrador.
+            <strong>2. Paga.</strong> Con tarjeta o en la caja del patio.
           </li>
           <li>
             <strong>3. Espera tu turno.</strong> Verás el estado en tiempo real y un aviso

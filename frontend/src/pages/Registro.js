@@ -34,10 +34,6 @@ export default function Registro() {
       <p className="mt-3">
         ¿Ya tienes cuenta? <Link to="/login">Inicia sesión</Link>
       </p>
-      <p className="text-muted small">
-        El registro solo crea cuentas de <strong>cliente</strong>. Los usuarios de local los da de
-        alta el administrador.
-      </p>
     </div>
   );
 }

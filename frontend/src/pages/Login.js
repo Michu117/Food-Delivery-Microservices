@@ -34,12 +34,6 @@ export default function Login() {
       <p className="mt-3">
         ¿No tienes cuenta? <Link to="/registro">Regístrate</Link>
       </p>
-      <div className="alert alert-light small mt-4">
-        <strong>Usuarios de demostración</strong> (contraseña <code>SkyDish2026!</code>):
-        <br />
-        <code>cliente@demo.com</code> · <code>local@napoli.com</code> ·{' '}
-        <code>admin@skydish.com</code>
-      </div>
     </div>
   );
 }

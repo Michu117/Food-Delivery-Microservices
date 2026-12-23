@@ -96,7 +96,7 @@ export default function Pedido() {
       {parametros.get('creado') && (
         <div className="alert alert-success">
           Pedido creado. {pedido.metodoPago === 'caja'
-            ? 'Pasa por la caja del patio para que el administrador lo marque como pagado.'
+            ? 'Acércate a la caja del patio para pagar tu pedido.'
             : 'Falta completar el pago.'}
         </div>
       )}
@@ -131,7 +131,7 @@ export default function Pedido() {
 
       {pendiente && pedido.metodoPago === 'caja' && (
         <div className="alert alert-warning">
-          Este pedido se paga en caja. Cuando el administrador lo marque, verás aquí cómo avanza.
+          Este pedido se paga en caja. Cuando se registre el pago, verás aquí cómo avanza.
         </div>
       )}
 

@@ -1,6 +1,6 @@
 // src/pages/ContactAndFeedback.js
 // El Header y el Footer los pone App.js en todas las rutas.
-// Los formularios son demostrativos: no hay backend de mensajería en la Unidad 2.
+// Los formularios aún no tienen backend de mensajería.
 import React, { useState } from "react";
 import "../styles/contactFeedback.css";
 import { FaUser, FaEnvelope, FaCommentDots, FaStar } from "react-icons/fa";

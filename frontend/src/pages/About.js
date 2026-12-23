@@ -17,11 +17,7 @@ function About() {
         se muestra en pantalla y se actualiza en tiempo real.
       </p>
       <p>
-        Se paga con tarjeta (Stripe en modo de prueba) o en caja del patio, que marca el
-        administrador.
-      </p>
-      <p className="text-muted small">
-        Proyecto universitario · Unidad 2 · Computación en la Nube.
+        Puedes pagar con tarjeta o en la caja del patio.
       </p>
     </div>
   );

@@ -17,7 +17,7 @@ function Footer() {
           <Link to="/privacy">Privacidad</Link>
         </nav>
         <p className="patio-footer-nota">
-          Proyecto universitario · Unidad 2 · Pago con Stripe en modo de prueba
+          © {new Date().getFullYear()} Patio de comidas
         </p>
       </div>
     </footer>
