@@ -1,24 +1,28 @@
-# Imagen de producción para Azure Container Apps y Docker Compose.
-# Contexto de build: `backend/`, para que entre `common/` (verificarToken y
-# verificarInterno). Se conserva la estructura del repositorio: desde
-# /app/auth-service se importa '../common/...' igual que en backend/.
-FROM node:20-slim
+# Etapa 1: instalacion de dependencias
+FROM node:20-alpine AS dependencies
+WORKDIR /app/auth-service
+
+COPY auth-service/package*.json ./
+RUN npm ci --omit=dev --no-audit --no-fund
+
+COPY common/package*.json /app/common/
+RUN cd /app/common && npm ci --omit=dev --no-audit --no-fund
+
+# Etapa 2: ejecucion
+FROM node:20-alpine AS runtime
 WORKDIR /app/auth-service
 ENV NODE_ENV=production PORT=5001
 
-# Dependencias primero (aprovecha la caché de capas).
-COPY auth-service/package*.json ./
-RUN npm ci --omit=dev --no-audit --no-fund && npm cache clean --force
+COPY --from=dependencies /app/auth-service/node_modules ./node_modules
+COPY --from=dependencies /app/common/node_modules /app/common/node_modules
 
-# `common` vive fuera del node_modules del servicio: instala las suyas.
-COPY common/package*.json /app/common/
-RUN cd /app/common && npm ci --omit=dev --no-audit --no-fund && npm cache clean --force
 COPY common /app/common
-
 COPY auth-service/ ./
 
 USER node
 EXPOSE 5001
+
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
   CMD node -e "fetch('http://localhost:'+process.env.PORT+'/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+
 CMD ["node", "server.js"]

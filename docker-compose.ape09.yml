@@ -1,0 +1,31 @@
+services:
+  mongo:
+    ports: !reset []
+
+  auth:
+    image: skydish-auth:multi-stage
+    ports: !reset []
+
+  restaurant:
+    image: skydish-restaurant:multi-stage
+    ports: !reset []
+
+  order:
+    image: skydish-order:multi-stage
+    ports: !reset []
+
+  payment:
+    image: skydish-payment:multi-stage
+    ports: !reset []
+
+  gateway:
+    ports: !override
+      - "127.0.0.1:8080:80"
+
+  web:
+    ports: !override
+      - "127.0.0.1:3000:80"
+
+networks:
+  default:
+    driver: bridge
